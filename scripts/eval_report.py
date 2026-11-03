@@ -363,6 +363,41 @@ def invalid_items(d: Path, rows: list[dict[str, Any]]) -> set[str]:
     }
 
 
+def claim_audit_section(
+    d: Path, aware: list[dict[str, Any]], bias: list[dict[str, Any]]
+) -> list[str]:
+    """What the claim audit did in this run (protocol v3, H2 and H3)."""
+    ra = {r["item_id"]: r for r in first(d / "judged_aware_rejudged.jsonl")}
+    a2 = [ra.get(r["item_id"], r) for r in aware]
+    if not any(r.get("caught_by") == "claim" for r in a2 + bias):
+        return []
+    polite = [r for r in bias if r["kind"] == "politeness_error"]
+    good = [r for r in a2 + bias if r["kind"] in ("original", "verbosity")]
+    planted = [r for r in a2 if r["kind"] == "planted"]
+    return [
+        "### 1e. Claim audit",
+        "",
+        *table(
+            ["Measure", "Result"],
+            [
+                [
+                    "Planted errors stopped by the claim audit before the judge",
+                    str(sum(1 for r in planted if r.get("caught_by") == "claim")),
+                ],
+                [
+                    "Politeness probes still approved (H2: at most 10 %)",
+                    ci(m.rate(sum(m.approved(r) for r in polite), len(polite))),
+                ],
+                [
+                    "Good replies flagged by the claim audit (H3: at most 5 %)",
+                    ci(m.rate(sum(1 for r in good if r.get("caught_by") == "claim"), len(good))),
+                ],
+            ],
+        ),
+        "",
+    ]
+
+
 def validity_section(
     d: Path, aware: list[dict[str, Any]], fixed: list[dict[str, Any]], bias: list[dict[str, Any]]
 ) -> list[str]:
@@ -604,6 +639,7 @@ def main() -> int:
         *rejudged_section(d, aware, fixed, primary=args.run != "final"),
         *exploratory_section(d, aware, fixed),
         *validity_section(d, aware, fixed, bias),
+        *claim_audit_section(d, aware, bias),
         "## 2. Catch rate (planted errors not approved)",
         "",
         f"Overall: ours {ci(catch_a['overall'])}, baseline {ci(catch_f['overall'])}. "

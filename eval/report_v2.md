@@ -8,7 +8,7 @@ Protocol frozen before the first final-run model call: `docs/eval_protocol_v2.md
 
 | Item | Value |
 |---|---|
-| Generated | 2026-11-03 08:08 UTC |
+| Generated | 2026-11-03 18:09 UTC |
 | Git commit | `5db4e24898da + uncommitted changes` |
 | Config hash (app_config, rubric, triage) | `419050159a8a` |
 | Rubric | `airline_v1@1.1`, prompt `judge-prompt-1` |

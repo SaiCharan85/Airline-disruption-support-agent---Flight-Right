@@ -43,11 +43,12 @@ handoff summary are judged too.
 
 ## How the judge is evaluated, and what came out
 
-Two pre-registered rounds were run. Each protocol was frozen, with its SHA-256 recorded, before the
+Three pre-registered rounds were run. Each protocol was frozen, with its SHA-256 recorded, before the
 run's first model call, and each run used held-out data once:
 
 - **v1:** [protocol](docs/eval_protocol.md), [report](eval/report.md).
 - **v2:** [protocol](docs/eval_protocol_v2.md), [report](eval/report_v2.md).
+- **v3:** [protocol](docs/eval_protocol_v3.md), [report](eval/report_v3.md).
 
 Each round drafts 40 replies with the real pipeline and adds 80 copies of them with one planted error
 each.
@@ -55,13 +56,13 @@ each.
 The headline compares the severity-aware judge with a fixed-strictness judge: the same model and
 rubric, but the S2 bar everywhere, no panel, and no triage context.
 
-| | v1 judge | v1 baseline | **v2 judge** | v2 baseline |
-|---|---|---|---|---|
-| Bad replies approved in severe (S3) cases | 16 % (5/32) | 31 % | **6 % (2/32)** | 25 % |
-| Good simple (S1) replies not approved | 58 % (7/12) | 25 % | **33 % (4/12)** | 33 % |
-| No trustworthy verdict | 41 % | 14 % | **2 %** | 3 % |
-| Controlled-pair accuracy | 19 % | 44 % | **61 %** | 62 % |
-| Pre-registered decision rule | trade-off | | **better** | |
+| | v1 judge | v1 baseline | v2 judge | v2 baseline | **v3 judge** | v3 baseline |
+|---|---|---|---|---|---|---|
+| Bad replies approved in severe (S3) cases | 16 % (5/32) | 31 % | 6 % (2/32) | 25 % | **3 % (1/32)** | 19 % |
+| Good simple (S1) replies not approved | 58 % (7/12) | 25 % | 33 % (4/12) | 33 % | **42 % (5/12)** | 42 % |
+| No trustworthy verdict | 41 % | 14 % | 2 % | 3 % | **8 %** | 11 % |
+| Controlled-pair accuracy | 19 % | 44 % | 61 % | 62 % | **56 %** | 52 % |
+| Pre-registered decision rule | trade-off | | better | | **better** | |
 
 - **v1** halved severe leaks but over-blocked simple cases. 6 of the 7 blocked S1 replies had no
   verdict at all. The cause: a must-pass check that passes trivially (urgency "none") still demanded
@@ -69,8 +70,15 @@ rubric, but the S2 bar everywhere, no panel, and no triage context.
 - **v2** fixed that and added a near-tie rule for the S3 panel. It cuts severe leaks to a quarter of
   the baseline's, with over-blocking level with the baseline. The McNemar test on S3 gives
   p = 0.07 (n = 32): close to significance, not past it.
-- **v2 used a freshly generated held-out set,** because the v1 test split was already used. Compare
-  each judge with the baseline in the same run, not v1 with v2 directly.
+- **v3** added a claim audit. A small model reads what the reply claims (regulation, compensation
+  denied or owed, "extraordinary circumstances", voucher instead of cash), and code checks those
+  claims against the rules engine before the judge runs. In v3:
+  - it stopped 9 planted errors before the judge was called;
+  - no politeness-padded error got through (0 of 11);
+  - it wrongly flagged 0 of 56 good replies;
+  - severe leaks fell to 1 of 32 (McNemar p = 0.06).
+- **v2 and v3 each used a freshly generated held-out set,** because the v1 test split was already
+  used. Compare each judge with the baseline in the same run, not across runs.
 
 **Other results** (v1 held-out test split unless noted):
 
