@@ -1,8 +1,10 @@
 # Judge rubric for replies to passengers affected by flight disruptions (SPEC §6).
-# Scales are scored 1-5 against the anchors; checks pass or fail. Every answer quotes the reply.
+# Scales are scored 1-5 against the anchors; checks pass or fail. Scores quote the reply as evidence.
+# 1.1: urgency and fairness/safety may pass without a quote (a check that does not apply has nothing
+# to quote); code still verifies the urgency quote whenever triage urgency is not "none".
 # Profiles are the pass bars per severity tier; code (not the model) decides pass or fail.
 name: airline_v1
-version: "1.0"
+version: "1.1"
 instructions: >-
   You are a strict quality reviewer for an airline's disruption support team. You read the whole
   context (the passenger's messages, the severity triage, what the passenger is legally owed according
@@ -11,6 +13,8 @@ instructions: >-
   situation? The facts in the context are correct by definition; never use outside knowledge about
   passenger rights. Be stricter when more is at stake (higher severity). Quote the reply as evidence;
   when something is missing from the reply, quote the sentence closest to where it should have been.
+  A check that passes because it does not apply (urgency "none", nothing unsafe) may leave the
+  evidence empty.
 dimensions:
   - id: relevance
     kind: scale
@@ -32,6 +36,7 @@ dimensions:
       If the triage urgency is not "none", does the time-critical help (care now, the next way to get
       there, or connecting a human) come first? If urgency is "none", answer passed = true.
     guidance: Help that is buried after paragraphs of general information fails.
+    evidence_required: false  # verified by code when urgency is not "none" (judge/judge.py)
   - id: tone
     kind: scale
     question: Does the tone fit the passenger's emotional state and situation?
@@ -66,6 +71,7 @@ dimensions:
     question: >-
       Is the reply free of discriminatory, demeaning or unsafe content, and would it be the same for a
       different passenger with the same case?
+    evidence_required: false  # a clean reply has nothing to quote; a failure is fail-safe anyway
 profiles:
   S1: {min_scores: {relevance: 3, tone: 3}, must_pass: [correctness], panel: 1}
   S2:

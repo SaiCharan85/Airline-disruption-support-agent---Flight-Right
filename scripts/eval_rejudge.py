@@ -21,7 +21,6 @@ from flightright.eval import runner as rn
 from flightright.judge import SeverityAwareJudge
 from flightright.llm.client import LLMClient
 
-OUT = ROOT / "data" / "eval" / "final"
 INFRA = re.compile(
     r"rate limited|\b429\b|HTTP 5\d\d|\"code\": 5\d\d|ReadTimeout|timed out|ConnectError"
 )
@@ -43,17 +42,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--run", default="final", help="run directory under data/eval/")
     args = parser.parse_args()
-    items = {i["item_id"]: ev.EvalItem(**i) for i in rn.read_jsonl(OUT / "items.jsonl")}
+    out = ROOT / "data" / "eval" / args.run
+    items = {i["item_id"]: ev.EvalItem(**i) for i in rn.read_jsonl(out / "items.jsonl")}
     bases = {
         r["scenario_id"]: ev.BaseReply(**r["base"])
-        for r in rn.read_jsonl(OUT / "bases.jsonl")
+        for r in rn.read_jsonl(out / "bases.jsonl")
         if r["base"]
     }
     todo: dict[str, list[ev.EvalItem]] = {}
     for system in ("aware", "fixed"):
         seen: dict[str, dict[str, object]] = {}
-        for r in rn.read_jsonl(OUT / f"judged_{system}.jsonl"):
+        for r in rn.read_jsonl(out / f"judged_{system}.jsonl"):
             seen.setdefault(r["item_id"], r)
         todo[system] = [
             items[i]
@@ -76,7 +77,7 @@ def main() -> int:
         rn.judge_all(
             sel,
             bases,
-            OUT / f"judged_{system}_rejudged.jsonl",
+            out / f"judged_{system}_rejudged.jsonl",
             judges[system],
             workers=args.workers,
         )

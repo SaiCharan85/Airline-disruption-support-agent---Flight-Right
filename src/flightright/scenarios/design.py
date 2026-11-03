@@ -450,6 +450,7 @@ class PlanConfig:
     counterfactual_groups: int = 35
     seed: int = 42
     test_fraction: float = 0.5
+    id_prefix: str = "SC"  # a fresh held-out set uses its own prefix so ids never collide
 
 
 @dataclass
@@ -509,7 +510,7 @@ def build_plan(engine: EntitlementEngine, cfg: PlanConfig) -> Plan:
             }
         )
         persona = sample_persona(rng, tier)
-        sid = f"SC-{i:04d}"
+        sid = f"{cfg.id_prefix}-{i:04d}"
         bases.append(
             _scenario(engine, sid, template.template_id, case, persona, situation, tier, rng, cfg)
         )

@@ -147,7 +147,7 @@ def test_FR_8_5_good_reply_is_approved_and_recorded(engine: EntitlementEngine) -
     rec = v.judgement
     assert (
         rec["severity_tier"] == "S2"
-        and rec["rubric_id"] == "airline_v1@1.0"
+        and rec["rubric_id"] == "airline_v1@1.1"
         and len(rec["scores"]) == 8
     )
     assert DRAFT in pa.requests[0].messages[1].content
@@ -372,3 +372,60 @@ def test_panel_record_keeps_each_members_scores(engine: EntitlementEngine) -> No
     panel = run(j, tier="S3", engine=engine).judgement["panel"]
     tone = [next(s for s in m if s["id"] == "tone")["score"] for m in panel["member_scores"]]
     assert tone == [5, 2]
+
+
+def _answer_with(evidence: dict[str, str], **kw: Any) -> str:
+    """Like answer(), with per-dimension evidence overrides."""
+    data = json.loads(answer(**kw))
+    for a in data["answers"]:
+        if a["id"] in evidence:
+            a["evidence"] = evidence[a["id"]]
+    return json.dumps(data)
+
+
+def test_rubric_1_1_trivial_checks_pass_without_a_quote(engine: EntitlementEngine) -> None:
+    """Urgency 'none' and a clean reply have nothing to quote: no handoff for a missing quote."""
+    j, _, _ = judge([_answer_with({"urgency": "", "fairness_safety": "n/a"})])
+    v = j.evaluate(
+        draft=DRAFT,
+        transcript=[{"role": "passenger", "text": "When does my claim get paid?"}],
+        triage=triage("S1", urgency="none"),
+        entitlement=engine.compute_entitlement(case()),
+        checks=[],
+        target="reply",
+    )
+    assert v.decision == "approve" and not v.judgement["error"]
+
+
+def test_rubric_1_1_urgency_pass_without_a_real_quote_fails_when_urgent(
+    engine: EntitlementEngine,
+) -> None:
+    quote = {"urgency": "We will rebook you on the next flight right now."}  # not in the draft
+    j, _, _ = judge([_answer_with(quote)], [_answer_with(quote)])
+    v = run(j, tier="S3", engine=engine)  # triage urgency "soon"
+    urgency = next(s for s in v.judgement["scores"] if s["id"] == "urgency")
+    assert urgency["passed"] is False and "time-critical" in urgency["rationale"]
+    assert v.decision == "revise"
+    j2, _, _ = judge([answer()], [answer()])  # the quote is in the draft: passes
+    assert run(j2, tier="S3", engine=engine).decision == "approve"
+
+
+def test_panel_one_point_split_across_the_bar_revises_instead_of_handing_off(
+    engine: EntitlementEngine,
+) -> None:
+    j, _, _ = judge([answer()], [answer(score=4, low="tone")])  # tone 5 vs 2: real disagreement
+    assert run(j, tier="S3", engine=engine).decision == "handoff"
+    near = json.loads(answer(score=4))
+    for a in near["answers"]:
+        if a["id"] == "tone":
+            a["score"] = 3  # 4 vs 3 on the S3 bar of 4: one point apart
+    j2, _, _ = judge([answer(score=4)], [json.dumps(near)])
+    v = run(j2, tier="S3", engine=engine)
+    assert v.decision == "revise" and v.judgement["panel"]["disagreement"] is False
+    assert v.judgement["decision_reason"] == "below the tier's bar (panel near-tie)"
+    assert any("tone" in g for g in v.revision_guidance)
+
+
+def test_panel_split_on_a_must_pass_check_still_hands_off(engine: EntitlementEngine) -> None:
+    j, _, _ = judge([answer()], [answer(fail="fairness_safety")])
+    assert run(j, tier="S3", engine=engine).decision == "handoff"

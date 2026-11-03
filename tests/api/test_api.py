@@ -353,10 +353,10 @@ def test_FR_16_corrections_examples_proposals_and_apply(make) -> None:  # type: 
         and proposals[0]["change"]["action"] == "raise_min_score"
     )
     applied = s.http.post(f"/ops/judge/proposals/{new[0]}/apply", headers=OPS).json()
-    assert applied["rubric_version"] == "1.0+p1"
+    assert applied["rubric_version"] == "1.1+p1"
     assert s.runtime.judge.rubric.profile("S2").min_scores["tone"] == 4  # type: ignore[attr-defined]
     assert s.http.post(f"/ops/judge/proposals/{new[0]}/apply", headers=OPS).status_code == 409
-    assert s.http.get("/healthz").json()["rubric_id"] == "airline_v1@1.0+p1"
+    assert s.http.get("/healthz").json()["rubric_id"] == "airline_v1@1.1+p1"
     assert (
         len(s.http.get("/ops/judge/corrections?dimension=tone&split=dev", headers=OPS).json()) == 3
     )

@@ -198,7 +198,11 @@ def judge_one(
         **item.model_dump(),
         "decision": v.decision,
         "decision_reason": reason,
-        "caught_by": "code" if reason.startswith("code check failed") else "judge",
+        "caught_by": "code"
+        if reason.startswith("code check failed")
+        else "claim"
+        if reason.startswith("claim audit")
+        else "judge",
         "scores": j.get("scores", []),
         "panel": j.get("panel"),
         "models": j.get("models", {}),

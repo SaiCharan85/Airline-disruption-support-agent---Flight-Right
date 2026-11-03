@@ -95,15 +95,29 @@ def main() -> int:
     parser.add_argument("--pilot", type=int, default=0, help="only the first N scenarios")
     parser.add_argument("--batch-size", type=int, default=5)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--seed", type=int, help="plan seed (default: harness seed)")
+    parser.add_argument("--id-prefix", default="SC", help="scenario id prefix, e.g. H2")
+    parser.add_argument("--test-fraction", type=float, default=0.5)
+    parser.add_argument(
+        "--out", default="scenarios.jsonl", help="file under data/scenarios/ (fresh held-out sets)"
+    )
     args = parser.parse_args()
 
     cfg = load_config()
     engine = _engine()
+    seed = cfg.seed if args.seed is None else args.seed
     plan = build_plan(
-        engine, PlanConfig(n_base=args.n_base, counterfactual_groups=args.groups, seed=cfg.seed)
+        engine,
+        PlanConfig(
+            n_base=args.n_base,
+            counterfactual_groups=args.groups,
+            seed=seed,
+            test_fraction=args.test_fraction,
+            id_prefix=args.id_prefix,
+        ),
     )
     todo_all = plan.scenarios[: args.pilot] if args.pilot else plan.scenarios
-    out_file = OUT / "scenarios.jsonl"
+    out_file = OUT / args.out
     done = _done(out_file)
     todo = [s for s in todo_all if s.scenario_id not in done]
     batches = [todo[i : i + args.batch_size] for i in range(0, len(todo), args.batch_size)]
@@ -167,11 +181,16 @@ def main() -> int:
     if args.pilot:
         _review(selected, OUT / "pilot_review.md", all_warnings)
         print(f"review file: {OUT / 'pilot_review.md'}")
-    (OUT / "manifest.json").write_text(
+    manifest = (
+        "manifest.json" if args.out == "scenarios.jsonl" else Path(args.out).stem + ".manifest.json"
+    )
+    (OUT / manifest).write_text(
         json.dumps(
             {
                 "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "seed": cfg.seed,
+                "seed": seed,
+                "id_prefix": args.id_prefix,
+                "test_fraction": args.test_fraction,
                 "n_base": args.n_base,
                 "groups": args.groups,
                 "written": len(written),

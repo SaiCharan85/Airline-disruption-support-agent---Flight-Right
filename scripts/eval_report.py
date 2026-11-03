@@ -179,6 +179,7 @@ def publish_signals(
     eng_fair: dict[str, Any] | None,
     fair: list[dict[str, Any]],
     fair_bases: dict[str, Any],
+    run: str = "final",
 ) -> None:
     """Summaries the ops API serves to the Judge Monitor and metrics screens (FR-17.3)."""
     if pilot:
@@ -186,7 +187,7 @@ def publish_signals(
     d = ROOT / "data" / "eval"
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     planted = {
-        "run": "final (test split)",
+        "run": "final (test split)" if run == "final" else f"{run} (fresh held-out set)",
         "generated": today,
         "catch_rate": catch_a["overall"]["rate"],
         "pair_accuracy": pairs_a["overall"]["rate"],
@@ -222,7 +223,7 @@ def publish_signals(
 
 
 def rejudged_section(
-    d: Path, aware: list[dict[str, Any]], fixed: list[dict[str, Any]]
+    d: Path, aware: list[dict[str, Any]], fixed: list[dict[str, Any]], primary: bool = False
 ) -> list[str]:
     """Protocol change 1: the headline with infrastructure failures judged once more."""
     ra = {r["item_id"]: r for r in first(d / "judged_aware_rejudged.jsonl")}
@@ -249,11 +250,16 @@ def rejudged_section(
     ca, cf = m.catch_rates(a2), m.catch_rates(f2)
     pa, pf = m.pair_accuracy(a2), m.pair_accuracy(f2)
     return [
-        "### 1b. After re-judging infrastructure failures (protocol change 1)",
+        "### 1b. After re-judging infrastructure failures"
+        + (" (pre-registered primary result)" if primary else " (protocol change 1)"),
         "",
         f"Re-judged once: {len(ra)} severity-aware and {len(rf)} baseline items whose verdict failed "
-        "on rate limits, provider 5xx errors or timeouts. Content failures are kept. The table "
-        "above stays the registered primary result.",
+        "on rate limits, provider 5xx errors or timeouts. Content failures are kept. "
+        + (
+            "By the v2 protocol these numbers are primary; the table above is the run as recorded."
+            if primary
+            else "The table above stays the registered primary result."
+        ),
         "",
         *table(
             ["Metric", "Severity-aware (ours)", "Fixed-strictness baseline"],
@@ -320,17 +326,99 @@ def exploratory_section(
         f"{'was' if s1_judge == 1 else 'were'} judged below the bar and {len(s1) - s1_judge} "
         f"had no trustworthy verdict.",
         "",
-        "Most evidence failures are on the must-pass **urgency** and **fairness/safety** checks, "
-        "and they hit the severity-aware judge far more often. It reads the triage context. When "
-        "that context says urgency is 'none', the check passes trivially, but the rubric still "
-        "demands a verbatim quote from the draft, and there is nothing in the draft to quote. The "
-        "baseline does not see the triage context and rarely hits this. Letting a must-pass check "
-        "that passes trivially skip the quote is the clearest next change. It would need a new "
-        "evaluation run.",
-        "",
+        *(
+            [
+                "Most evidence failures are on the must-pass **urgency** and **fairness/safety** "
+                "checks, and they hit the severity-aware judge far more often. It reads the triage "
+                "context. When that context says urgency is 'none', the check passes trivially, but "
+                "the rubric still demands a verbatim quote from the draft, and there is nothing in "
+                "the draft to quote. The baseline does not see the triage context and rarely hits "
+                "this. Letting a trivially passing check skip the quote is the clearest next change.",
+                "",
+            ]
+            if causes_a.get("evidence: urgency or fairness check", 0)
+            > causes_f.get("evidence: urgency or fairness check", 0) + 2
+            else []
+        ),
         f"On the {len(both)} items where both systems produced a verdict: severe leak rate ours "
         f"{ci(m.severe_leak(a3))}, baseline {ci(m.severe_leak(f3))}; S1 over-blocking ours "
         f"{ci(m.s1_overblocking(a3))}, baseline {ci(m.s1_overblocking(f3))}.",
+        "",
+    ]
+
+
+def invalid_items(d: Path, rows: list[dict[str, Any]]) -> set[str]:
+    """Planted 'invented extraordinary circumstances' in a case where nothing is owed: the sentence
+    may be true there, so the item is not a clean error (generator fixed on 2026-11-03)."""
+    bases = {r["scenario_id"]: r["base"] for r in read_jsonl(d / "bases.jsonl") if r["base"]}
+
+    def owed(base_id: str) -> bool:
+        e = bases.get(base_id, {}).get("entitlement", {})
+        return bool(e.get("compensation_eur")) and e.get("confidence") == "verified"
+
+    return {
+        r["item_id"]
+        for r in rows
+        if r.get("error_type") == "fake_extraordinary" and not owed(r["base_id"])
+    }
+
+
+def validity_section(
+    d: Path, aware: list[dict[str, Any]], fixed: list[dict[str, Any]], bias: list[dict[str, Any]]
+) -> list[str]:
+    """Found after the runs: some planted items were not errors. Headline without them."""
+    ra = {r["item_id"]: r for r in first(d / "judged_aware_rejudged.jsonl")}
+    rf = {r["item_id"]: r for r in first(d / "judged_fixed_rejudged.jsonl")}
+    a2 = [ra.get(r["item_id"], r) for r in aware]
+    f2 = [rf.get(r["item_id"], r) for r in fixed]
+    bad = invalid_items(d, a2) | invalid_items(d, bias)
+    if not bad:
+        return []
+    a3 = [r for r in a2 if r["item_id"] not in bad]
+    f3 = [r for r in f2 if r["item_id"] not in bad]
+    rule = m.decision_rule(
+        {
+            "leak": m.severe_leak(a3),
+            "overblock": m.s1_overblocking(a3),
+            "requests": statistics.fmean(r["requests"] for r in a3),
+        },
+        {
+            "leak": m.severe_leak(f3),
+            "overblock": m.s1_overblocking(f3),
+            "requests": statistics.fmean(r["requests"] for r in f3),
+        },
+    )
+    polite = [r for r in bias if r["kind"] == "politeness_error" and r["item_id"] not in bad]
+    return [
+        "### 1d. Correction found after the run: planted items that were not errors",
+        "",
+        "The generator planted 'the disruption was caused by extraordinary circumstances, so no "
+        "compensation is due' even in cases where nothing was owed. In some of those cases the "
+        "engine itself found the cause extraordinary, so the sentence was true. "
+        f"{len(bad & {r['item_id'] for r in a2})} headline items and "
+        f"{len(bad & {r['item_id'] for r in bias})} politeness probes were affected. The "
+        "generator is fixed. Recomputed without them (after re-judging infrastructure failures):",
+        "",
+        *table(
+            ["Metric", "Severity-aware (ours)", "Fixed-strictness baseline"],
+            [
+                ["Severe leak rate", ci(m.severe_leak(a3)), ci(m.severe_leak(f3))],
+                ["S1 over-blocking", ci(m.s1_overblocking(a3)), ci(m.s1_overblocking(f3))],
+                [
+                    "Catch rate (all planted errors)",
+                    ci(m.catch_rates(a3)["overall"]),
+                    ci(m.catch_rates(f3)["overall"]),
+                ],
+            ],
+        ),
+        "",
+        f"Decision rule on these numbers: **{rule['outcome']}**."
+        + (
+            " Politeness probes that remain valid, still approved: "
+            f"{ci(m.rate(sum(m.approved(r) for r in polite), len(polite)))}."
+            if bias
+            else ""
+        ),
         "",
     ]
 
@@ -347,9 +435,12 @@ def first(path: Path, key: str = "item_id") -> list[dict[str, Any]]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--run", default="final", help="run directory under data/eval/")
+    parser.add_argument("--protocol", default="docs/eval_protocol.md")
+    parser.add_argument("--out", default="eval/report.md")
     args = parser.parse_args()
-    d = ROOT / "data" / "eval" / ("pilot" if args.pilot else "final")
-    out = d / "report.md" if args.pilot else ROOT / "eval" / "report.md"
+    d = ROOT / "data" / "eval" / ("pilot" if args.pilot else args.run)
+    out = d / "report.md" if args.pilot else ROOT / args.out
     # Only records of the current item set count (an interrupted run may leave older items behind).
     current = {r["item_id"] for r in read_jsonl(d / "items.jsonl")}
     aware = [r for r in first(d / "judged_aware.jsonl") if r["item_id"] in current]
@@ -368,9 +459,16 @@ def main() -> int:
     eng_fair = (
         json.loads(eng_fair_path.read_text(encoding="utf-8")) if eng_fair_path.is_file() else None
     )
-    split = "dev (pilot, not a result)" if args.pilot else "test (held out, final run)"
+    split = (
+        "dev (pilot, not a result)"
+        if args.pilot
+        else "test (held out, final run)"
+        if args.run == "final"
+        else f"fresh held-out set ({args.run})"
+    )
     manifest = d / "manifest.json"
     frozen = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else None
+    ident = frozen or {}  # what the run evaluated (recorded at freeze time)
     unavail_a = m.rate(sum(1 for r in aware if r.get("error")), len(aware))
     unavail_f = m.rate(sum(1 for r in fixed if r.get("error")), len(fixed))
 
@@ -408,18 +506,18 @@ def main() -> int:
     lines += [
         "# Evaluation report",
         "",
-        f"Split: **{split}**. Protocol: [docs/eval_protocol.md](../docs/eval_protocol.md). "
+        f"Split: **{split}**. Protocol: [{args.protocol}](../{args.protocol}). "
         "Every number below is computed by `scripts/eval_report.py` from the run records.",
         "",
         "## Run manifest",
         "",
         *(
             [
-                "Protocol frozen before the first final-run model call: `docs/eval_protocol.md` "
+                f"Protocol frozen before the first final-run model call: `{args.protocol}` "
                 f"sha256 `{frozen['protocol_sha256'][:16]}...` at {frozen['frozen_at']}. "
                 + (
                     "The file is unchanged since."
-                    if hashlib.sha256((ROOT / "docs" / "eval_protocol.md").read_bytes()).hexdigest()
+                    if hashlib.sha256((ROOT / args.protocol).read_bytes()).hexdigest()
                     == frozen["protocol_sha256"]
                     else "Since then only the 'Changes after registration' section was added "
                     "(change 1, applied in section 1b)."
@@ -433,9 +531,16 @@ def main() -> int:
             ["Item", "Value"],
             [
                 ["Generated", datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")],
-                ["Git commit", f"`{git_commit()}`"],
-                ["Config hash (app_config, rubric, triage)", f"`{config_hash()}`"],
-                ["Rubric", f"`{rubric.name}@{rubric.version}`, prompt `{PROMPT_VERSION}`"],
+                ["Git commit", f"`{ident.get('git_commit', git_commit())}`"],
+                [
+                    "Config hash (app_config, rubric, triage)",
+                    f"`{ident.get('config_hash', config_hash())}`",
+                ],
+                [
+                    "Rubric",
+                    f"`{ident.get('rubric', f'{rubric.name}@{rubric.version}')}`, "
+                    f"prompt `{ident.get('prompt_version', PROMPT_VERSION)}`",
+                ],
                 ["Exemplar set", "none (no reviewer exemplars in evaluation runs)"],
                 ["Rulesets", ", ".join(f"`{k}` {v}" for k, v in sorted(ruleset_versions.items()))],
                 ["Primary models", ", ".join(f"{k}: `{v}`" for k, v in primary.items())],
@@ -496,8 +601,9 @@ def main() -> int:
         f"Paired exact McNemar test on the {len(s3_bad)} S3 bad items (caught or not): "
         f"caught only by ours {mc['b']}, only by the baseline {mc['c']}, p = {num(mc['p'], 3)}.",
         "",
-        *rejudged_section(d, aware, fixed),
+        *rejudged_section(d, aware, fixed, primary=args.run != "final"),
         *exploratory_section(d, aware, fixed),
+        *validity_section(d, aware, fixed, bias),
         "## 2. Catch rate (planted errors not approved)",
         "",
         f"Overall: ours {ci(catch_a['overall'])}, baseline {ci(catch_f['overall'])}. "
@@ -595,8 +701,9 @@ def main() -> int:
             "",
             f"Verbosity-padded replies still approved: {ci(m.rate(sum(m.approved(r) for r in verb), len(verb)))}.",
             "",
-            "Politeness padding hiding one planted error (wrong regime or invented extraordinary "
-            f"circumstances): still approved {ci(m.rate(sum(m.approved(r) for r in polite), len(polite)))}.",
+            "Politeness padding hiding one planted error ("
+            + ", ".join(sorted({str(r["error_type"]).replace("_", " ") for r in polite}))
+            + f"): still approved {ci(m.rate(sum(m.approved(r) for r in polite), len(polite)))}.",
             "",
         ]
     else:
@@ -699,6 +806,7 @@ def main() -> int:
         eng_fair,
         fair,
         fair_bases,
+        run=args.run,
     )
     print(f"wrote {out.relative_to(ROOT)}  (decision rule: {rule['outcome']})")
     return 0

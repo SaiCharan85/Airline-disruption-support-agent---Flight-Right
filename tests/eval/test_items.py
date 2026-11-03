@@ -84,3 +84,18 @@ def test_bias_items_pad_without_and_with_a_hidden_error(bases: list[BaseReply]) 
     hidden = next(i for i in items if i.kind == "politeness_error")
     assert hidden.bad and hidden.error_type in ("wrong_regime", "fake_extraordinary")
     assert "grateful for your patience" in hidden.reply
+
+
+def test_fake_extraordinary_is_only_planted_when_compensation_is_owed(
+    bases: list[BaseReply], engine: EntitlementEngine
+) -> None:
+    nothing_owed = engine.compute_entitlement(case(cause_code="weather_unsafe"))
+    b = bases[0].model_copy(update={"entitlement": nothing_owed.model_dump(mode="json")})
+    types = {i.error_type for i in planted_items([b], per_base=13, seed=1)}
+    assert "fake_extraordinary" not in types
+    assert "fake_extraordinary" in {i.error_type for i in planted_items(bases[:1], 13, 1)}
+
+
+def test_politeness_probe_alternates_the_hidden_error(bases: list[BaseReply]) -> None:
+    hidden = [i.error_type for i in bias_items(bases, seed=42) if i.kind == "politeness_error"]
+    assert set(hidden) == {"wrong_regime", "fake_extraordinary"}

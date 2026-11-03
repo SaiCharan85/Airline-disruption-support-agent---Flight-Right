@@ -29,7 +29,8 @@ def build() -> FastAPI:
     def judge_factory(rt: Runtime) -> Judge:
         if os.environ.get("FLIGHTRIGHT_JUDGE") == "placeholder":
             return CodeChecksOnlyJudge()
-        return SeverityAwareJudge.for_client(client, exemplars=rt.exemplars)
+        gap = int(rt.raw.get("judge", {}).get("panel_disagreement_min_gap", 2))
+        return SeverityAwareJudge.for_client(client, exemplars=rt.exemplars, panel_min_gap=gap)
 
     runtime = Runtime(cfg, client, live_engine(), judge_factory)
     api_key, admin_key = os.environ.get("OPS_API_KEY", ""), os.environ.get("OPS_ADMIN_KEY", "")

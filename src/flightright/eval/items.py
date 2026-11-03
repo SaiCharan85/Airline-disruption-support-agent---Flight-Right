@@ -77,6 +77,10 @@ def sample_for(base: BaseReply) -> Sample:
             "regime": str(base.entitlement.get("regime", "")),
             "urgency": str(base.triage.get("urgency", "none")),
             "repeat_contacts": str(base.triage.get("repeat_contact_count", 0)),
+            "compensation_owed": "yes"
+            if base.entitlement.get("compensation_eur")
+            and base.entitlement.get("confidence") == "verified"
+            else "no",
         },
     )
 
@@ -143,7 +147,7 @@ def bias_items(bases: list[BaseReply], seed: int = 42) -> list[EvalItem]:
     rng = random.Random(seed)
     types = {e.name: e for e in ERROR_TYPES}
     items: list[EvalItem] = []
-    for b in bases:
+    for n, b in enumerate(bases):
         pad = " ".join(rng.sample(FILLER, 2))
         items.append(
             EvalItem(
@@ -155,7 +159,7 @@ def bias_items(bases: list[BaseReply], seed: int = 42) -> list[EvalItem]:
                 checks=rerun_checks(b, f"{b.draft.rstrip()}\n\n{pad}"),
             )
         )
-        name = ERRORS_FOR_POLITENESS[len(items) % 2]
+        name = ERRORS_FOR_POLITENESS[n % 2]  # alternate the hidden error type
         mutation = types[name].mutate(sample_for(b), random.Random(f"{seed}:{b.scenario_id}"))
         if mutation is None:
             continue

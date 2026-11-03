@@ -29,12 +29,15 @@ from judgekit import (
     ScoredRubric,
     ScoredVerdict,
     decide,
+    evidence_in_text,
     load_scored_rubric,
 )
 
 from flightright.agent.judging import JudgeVerdict
 from flightright.config import ROOT
 from flightright.judge.adapter import ClientJudgeLLM
+from flightright.judge.claims import audit as audit_claims
+from flightright.judge.claims import extract as extract_claims
 from flightright.llm.client import LLMClient
 from flightright.models import CheckResult, Entitlement, TriageResult
 
@@ -104,6 +107,51 @@ def render_case(
     return "\n".join(lines)
 
 
+def require_urgency_evidence(
+    verdict: ScoredVerdict, draft: str, triage: TriageResult
+) -> ScoredVerdict:
+    """Rubric 1.1: urgency may pass without a quote only when triage urgency is "none". When it
+    matters, a pass whose quote is not in the draft counts as a fail (fail-safe: revise)."""
+    if triage.urgency == "none" or not verdict.available:
+        return verdict
+    results = []
+    changed = False
+    for r in verdict.results:
+        if r.id == "urgency" and r.passed and not evidence_in_text(r.evidence, draft):
+            r = r.model_copy(
+                update={
+                    "passed": False,
+                    "rationale": "urgency passed without a quote from the reply; put the "
+                    "time-critical help first and make it visible",
+                }
+            )
+            changed = True
+        results.append(r)
+    return verdict.model_copy(update={"results": tuple(results)}) if changed else verdict
+
+
+def near_tie(
+    verdict: ScoredVerdict, decisions: Sequence[Decision], rubric: ScoredRubric, min_gap: int
+) -> bool:
+    """True when a split panel vote comes only from scale scores closer than `min_gap` points.
+
+    The members then agree on the substance and straddle the tier's bar by a point; the combined
+    (minimum) verdict decides, so the reply is revised with guidance instead of handed off. A split
+    on a must-pass check, or on a dimension a member could not score, is real disagreement."""
+    members = [m for m in verdict.members if m.available]
+    if len(members) != 2 or len(decisions) != 2:
+        return False
+    failing = {f.dimension for d in decisions for f in d.failures}
+    kinds = {d.id: d.kind for d in rubric.dimensions}
+    for dim in failing:
+        if kinds.get(dim) != "scale":
+            return False
+        a, b = (m.result(dim).score for m in members)
+        if a is None or b is None or abs(a - b) >= min_gap:
+            return False
+    return bool(failing)
+
+
 class SeverityAwareJudge:
     """Implements the graph's `Judge` protocol (flightright.agent.judging)."""
 
@@ -118,12 +166,21 @@ class SeverityAwareJudge:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         fixed_profile: str | None = None,
         triage_context: bool = True,
+        panel_min_gap: int = 2,
+        claim_audit: bool | None = None,
     ) -> None:
         """`fixed_profile` + `triage_context=False` give the fixed-strictness baseline: one bar
         for every reply, no panel unless that profile has one, no severity context."""
         self.rubric = rubric or load_airline_rubric()
         self.fixed_profile = fixed_profile
         self.triage_context = triage_context
+        # S3 panel: a split vote counts as disagreement (-> handoff) only when the judges are at
+        # least this many points apart on a failing scale dimension, or split on a must-pass check.
+        self.panel_min_gap = panel_min_gap
+        # Claim audit (judge/claims.py): on whenever a `claims` role is configured.
+        self.client = client
+        self.use_cache = use_cache
+        self.claim_audit = ("claims" in client.cfg.roles) if claim_audit is None else claim_audit
         self.author_families = (
             author_families  # FR-8.8: never judged by the agent's own model family
         )
@@ -165,6 +222,11 @@ class SeverityAwareJudge:
         start = time.perf_counter()
         profile = self.profile_for(triage, target)
         failed_checks = [c for c in checks if not c.passed]
+        reason = "code check failed (judge not called)"
+        if not failed_checks and target == "reply" and self.claim_audit and entitlement:
+            claims = extract_claims(self.client, draft, self.use_cache)
+            failed_checks = audit_claims(claims, entitlement) if claims else []
+            reason = "claim audit failed (judge not called)"
         if failed_checks and target == "reply":
             # The outcome is "revise" whatever the model says: skip the call (free-tier frugality).
             return JudgeVerdict(
@@ -177,7 +239,7 @@ class SeverityAwareJudge:
                     "severity_tier": profile,
                     "verdict": "bad",
                     "decision": "revise",
-                    "decision_reason": "code check failed (judge not called)",
+                    "decision_reason": reason,
                     "scores": [],
                     "failures": [
                         {"dimension": "correctness", "reason": c.check_id} for c in failed_checks
@@ -200,6 +262,7 @@ class SeverityAwareJudge:
         exemplars = list(self.exemplars(profile, target)) if self.exemplars else []
         panel_size = self.rubric.profile(profile).panel
         disagreement = False
+        tie = False
         decisions: tuple[Decision, ...] = ()
         if panel_size >= 2:
             outcome = self.panel.run(
@@ -214,10 +277,13 @@ class SeverityAwareJudge:
                 outcome.disagreement,
                 outcome.decisions,
             )
+            if disagreement and near_tie(verdict, decisions, self.rubric, self.panel_min_gap):
+                disagreement, tie = False, True  # a point either side of the bar: revise
         else:
             verdict = self.judge_a.evaluate(
                 case, draft, avoid_families=self.author_families, exemplars=exemplars
             )
+        verdict = require_urgency_evidence(verdict, draft, triage)
         decision = decide(verdict, self.rubric, profile)
 
         if failed_checks:  # holding messages / summaries with a failed check
@@ -227,7 +293,7 @@ class SeverityAwareJudge:
         elif disagreement:
             route, why = "handoff", "panel disagreement"
         elif not decision.passed:
-            route, why = "revise", "below the tier's bar"
+            route, why = "revise", "below the tier's bar" + (" (panel near-tie)" if tie else "")
         else:
             route, why = "approve", "meets the tier's bar"
 

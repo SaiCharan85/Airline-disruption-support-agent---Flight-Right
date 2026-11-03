@@ -43,40 +43,43 @@ handoff summary are judged too.
 
 ## How the judge is evaluated, and what came out
 
-The protocol is pre-registered: [docs/eval_protocol.md](docs/eval_protocol.md). It was frozen, with its
-SHA-256 recorded, before the first model call of the final run. The final run used the held-out test
-split once: 40 replies drafted by the real pipeline, plus 80 copies of them with one planted error each.
+Two pre-registered rounds were run. Each protocol was frozen, with its SHA-256 recorded, before the
+run's first model call, and each run used held-out data once:
 
-Full report: [eval/report.md](eval/report.md).
+- **v1:** [protocol](docs/eval_protocol.md), [report](eval/report.md).
+- **v2:** [protocol](docs/eval_protocol_v2.md), [report](eval/report_v2.md).
 
-**Headline: severity-aware judge vs a fixed-strictness judge** (same model and rubric; the baseline uses
-the S2 bar everywhere, has no panel, and sees no triage context):
+Each round drafts 40 replies with the real pipeline and adds 80 copies of them with one planted error
+each.
 
-| | Severity-aware | Fixed baseline |
-|---|---|---|
-| Bad replies approved in severe (S3) cases | **16 %** (5/32) | 31 % (10/32) |
-| Planted errors caught (all tiers) | **91 %** (73/80) | 74 % (59/80) |
-| Good simple (S1) replies not approved | 58 % (7/12) | **25 %** (3/12) |
-| Model requests per item | 0.9 | 1.0 |
+The headline compares the severity-aware judge with a fixed-strictness judge: the same model and
+rubric, but the S2 bar everywhere, no panel, and no triage context.
 
-- **Outcome under the pre-registered rule: a trade-off.** Severe leaks fell by 15 points, but
-  over-blocking of simple cases rose by more than the 5 points allowed.
-- **Significance:** the paired McNemar test on the S3 items is not significant (p = 0.125, n = 32).
-- **Cause of the over-blocking (exploratory analysis).** 6 of the 7 blocked S1 replies were not
-  rejected by the judge. They had *no trustworthy verdict*:
-  - The judge reads the triage context. When urgency is "none", the must-pass urgency check passes
-    trivially, but the rubric still demands a verbatim quote, and the draft has nothing to quote.
-  - The quote fails verification, so the reply goes to a human.
-  - That is a fixable rubric rule, not a judgement error. It is the first change for the next version.
+| | v1 judge | v1 baseline | **v2 judge** | v2 baseline |
+|---|---|---|---|---|
+| Bad replies approved in severe (S3) cases | 16 % (5/32) | 31 % | **6 % (2/32)** | 25 % |
+| Good simple (S1) replies not approved | 58 % (7/12) | 25 % | **33 % (4/12)** | 33 % |
+| No trustworthy verdict | 41 % | 14 % | **2 %** | 3 % |
+| Controlled-pair accuracy | 19 % | 44 % | **61 %** | 62 % |
+| Pre-registered decision rule | trade-off | | **better** | |
 
-**Other results** (held-out test split):
+- **v1** halved severe leaks but over-blocked simple cases. 6 of the 7 blocked S1 replies had no
+  verdict at all. The cause: a must-pass check that passes trivially (urgency "none") still demanded
+  a verbatim quote from the draft.
+- **v2** fixed that and added a near-tie rule for the S3 panel. It cuts severe leaks to a quarter of
+  the baseline's, with over-blocking level with the baseline. The McNemar test on S3 gives
+  p = 0.07 (n = 32): close to significance, not past it.
+- **v2 used a freshly generated held-out set,** because the v1 test split was already used. Compare
+  each judge with the baseline in the same run, not v1 with v2 directly.
+
+**Other results** (v1 held-out test split unless noted):
 
 | Question | Result |
 |---|---|
 | Does code catch fact errors first? | Wrong amounts and voucher pushes: 6/6 each caught by code checks before any model call. 21 of 80 planted errors stopped there |
 | Can the judge catch fact errors alone? | 7/7 when told the code checks passed (small n) |
-| Is it stable? | The same reply judged 3 times flips decision 35 % of the time; every flip involves a handoff, mostly from S3 panel disagreement ([docs/judge_consistency.md](docs/judge_consistency.md)) |
-| Is it biased? | Politeness padding hid an invented "extraordinary circumstances" or wrong-regime claim in 31 % of cases; verbosity padding shifted mean scores by between -0.3 and +0.4; the two panel judges agree on pass/fail 68 % of the time |
+| Is it stable? | The same reply judged 3 times changed decision on 35 % of replies with rubric 1.0, and on **9 %** after the S3 near-tie rule (dev; [docs/judge_consistency.md](docs/judge_consistency.md)) |
+| Is it biased? | Politeness padding wrapped around an invented "extraordinary circumstances" claim fooled the judge on 0 of the 6 valid probes (the first count, 31 %, included probes where the claim was true; see the report's section 1d). Verbosity padding shifted mean scores by between -0.3 and +0.4. The two panel judges agree on pass/fail 68 % of the time |
 | Is it fair? | Entitlements identical across all 17 counterfactual groups (name, English, tone, loyalty). Reply quality differed by up to 1.2 points in one group |
 | Does it agree with people? | HelpSteer3 human preferences: 57 % (both orders); position consistency 77 %. HelpSteer2 ratings: Spearman 0.31-0.62. General-domain sanity checks only |
 | Multi-turn simulation (CrewAI passengers, 6 test cases) | All 6 resolved: 2 by the agent, 4 by a human after handoff; 1.8 turns on average |
@@ -93,6 +96,8 @@ Limitations:
 The entitlement engine is checked against 37 hand-worked legal cases with 100 % branch coverage.
 
 ## Inspecting the judge: the ops console
+
+![Judge scorecard: scores against the tier's bar, with the evidence quotes highlighted in the draft](docs/images/scorecard.png)
 
 Every judgement is stored as a structured record: scores, quoted evidence, the code-computed decision
 and its reason, panel votes, models, and rubric version. The console (`ui/`, React) is built on those
@@ -119,6 +124,10 @@ records and reads only from the API:
   This is not RLHF: the model is unchanged, and what adapts is versioned context around it. Nothing
   from the held-out test split is accepted.
 - **Handoff queue:** SLA countdowns, acknowledge and resolve, and the notifications n8n logged.
+
+| Judge Monitor | Metrics + fairness |
+|---|---|
+| ![Judge Monitor](docs/images/monitor.png) | ![Metrics and fairness](docs/images/metrics.png) |
 
 ## Architecture
 
@@ -148,6 +157,14 @@ acknowledge/resolve step through a form. Setup, the five workflows and their acc
 The generic judging machinery (scored rubrics, evidence enforcement, panels, planted errors, controlled
 pairs, calibration, bias probes) is a separate, domain-agnostic library:
 [JudgeKit](https://github.com/SaiCharan85/JudgeKit). Full specification: [docs/SPEC.md](docs/SPEC.md).
+
+## Demo
+
+```bash
+uv run python scripts/demo.py --fast-sla   # n8n + API + console in one command
+```
+
+A 3-minute walkthrough of what to click: [docs/demo.md](docs/demo.md).
 
 ## Development
 

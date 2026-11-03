@@ -1,7 +1,7 @@
 # flightright-agent — Technical Specification
 
 **Author:** Sri Sai Charan
-**Status:** v1.4 (source of truth for what the system does)
+**Status:** v1.5 (source of truth for what the system does)
 **Location in repo:** `docs/SPEC.md`. Requirement changes are recorded in the changelog at the bottom.
 
 ---
@@ -368,10 +368,12 @@ tiers:
 1. Any code-check failure → `revise` (or `handoff` if retries are exhausted).
 2. Any must-pass failure → `revise` / `handoff`.
 3. Any score below the tier minimum → `revise` / `handoff`.
-4. S3 panel disagreement (one passes, one fails) → `handoff`.
+4. S3 panel disagreement (one passes, one fails) → `handoff`, unless it is a near-tie: the members are fewer than `judge.panel_disagreement_min_gap` points apart on every failing scale dimension. A near-tie is decided by the combined (minimum) scores, so it usually revises with guidance. A split on a must-pass check is always a handoff.
 5. Otherwise → `approve`.
 
 The verdict label (good/acceptable/bad) comes from the judge, but the **decision is computed by code** from scores and config.
+
+Evidence: every scale score quotes the draft, and the quote is verified in code. A must-pass check that passes because it does not apply has nothing to quote (urgency "none", nothing unsafe), so urgency and fairness/safety may pass without a quote. When triage urgency is not "none", code verifies the urgency quote, and a pass without a real quote counts as a fail (rubric 1.1).
 
 ### 6.4 Judge robustness
 - Evidence quotes are verified to be **actual substrings** of the draft (code check). If not, the judge output is rejected and retried once, then the case goes to handoff.
@@ -408,6 +410,9 @@ The verdict label (good/acceptable/bad) comes from the judge, but the **decision
 | POST | `/ops/judge/proposals/{id}/apply` | Apply an approved proposal → new rubric version |
 | GET | `/ops/metrics/judge` | `?window=15m\|1h\|24h\|7d`. Pass rates by tier and dimension, retry/handoff rates, panel disagreement, requests/latency per tier, judge–reviewer agreement by version |
 | GET | `/ops/metrics/fairness` | Counterfactual-pair gaps |
+| POST/GET | `/ops/notifications` | Notification log written by n8n (ticket notices, escalations, alerts, digests); shown in the console |
+| POST | `/ops/alerts/check` | Re-evaluate the rolling alert thresholds (W4's 15-minute poll); breaches go out as events |
+| GET | `/ops/demo/scenarios` | Dev-split demo cases whose bookings are registered (never `test`) |
 | GET | `/healthz` | Liveness, plus version info (git commit, ruleset versions, rubric ID, exemplar-set version) |
 
 - **PII:** masked by default; `?unmask=true` requires a second key (`X-Admin-Key`).
@@ -452,7 +457,7 @@ The API POSTs signed events to `N8N_EVENTS_WEBHOOK_URL`:
 | **W1** | Inbound channel → agent → reply | Webhook (generic JSON) **and** one real channel (Telegram bot or email/IMAP, §8.4) | Normalize message → find or create the conversation (map channel user → `conversation_id`) → `POST /conversations/{id}/messages` with `idempotency_key` = channel message ID → send `reply_text` back on the same channel | Retry ×3 with backoff; on persistent failure send a safe holding message and alert (W4) |
 | **W2** | Handoff ticketing + SLA | API event `handoff.created` (signed) | Verify HMAC + timestamp → post the ticket summary to Slack/email (tier, urgency, link to the ops console) → **Wait** until `sla_due_at` (from config per tier: e.g. S4 10 min, S3 15 min, S2 60 min) → check `GET /ops/handoffs/{id}`; if not acknowledged → escalate to the supervisor channel and mark `escalated` | Signature failure → drop + log; API unreachable → retry, then alert |
 | **W3** | Daily ops digest | Cron (08:00 local, configurable) | `GET /ops/metrics/judge` + `/ops/metrics/fairness` + `/ops/handoffs?status=open` → format a digest (pass rates by tier, severe-case leaks, handoffs, SLA breaches, free-tier usage) → send to Slack/email | Partial data → send with a warning section |
-| **W4** | Threshold alerts | API event `metrics.threshold_breached` or `guardrail.injection_detected`, plus a cron poll every 15 min | Verify HMAC → route by type → alert channel with context and links | Deduplicate repeated alerts within 1 h |
+| **W4** | Threshold alerts | API event `metrics.threshold_breached` or `guardrail.injection_detected`, plus a cron poll every 15 min (`POST /ops/alerts/check`) | Verify HMAC → route by type → alert channel with context and links. The API publishes every event to one URL, so W2's events webhook verifies all events and routes alerts to this branch | Deduplicate repeated alerts within 1 h |
 | **W5** | Human resolution callback | Slack interactive action or a simple n8n form (§8.4) | Human picks acknowledge/resolve + notes → `POST /ops/handoffs/{id}/acknowledge` or `/resolve` → confirm back to the human | Validation errors shown back on the form |
 
 ### 8.3 n8n acceptance tests
@@ -519,7 +524,7 @@ unverified: []                         # list rule keys pending confirmation
   - re-asking for given info, ignoring repeat contact, partial answer.
 
   Each planted error also yields a **controlled pair** (original vs. mutated) with a known preferred side.
-- **Public human-judgment data (free, license-checked, recorded in `DATA.md`):** e.g. MT-Bench human pairwise judgments and HelpSteer2 attribute ratings, used to measure the judge's general agreement with human raters and its biases. Reported separately as general judge sanity checks, not as airline-domain validation.
+- **Public human-judgment data (free, license-checked, recorded in `DATA.md`):** HelpSteer3 human pairwise preferences (newest; replaces MT-Bench) and HelpSteer2 attribute ratings, used to measure the judge's general agreement with human raters and its biases. Reported separately as general judge sanity checks, not as airline-domain validation.
 - **Reviewer input (optional, low effort):** Judge Workbench corrections on `dev` (FR-16) and an optional set of ~30 airline A/B picks. No bulk labeling.
 - **Splits:** `dev` for tuning judge prompts, exemplars, and thresholds; `test` held out until the final run, touched once.
 
@@ -658,6 +663,11 @@ unverified: []                         # list rule keys pending confirmation
 ---
 
 ## Changelog
+- v1.5 (2026-10-30), Steps 10-13 as built:
+  - n8n: W2 and W4 share the signed events webhook, and handoff events carry `sla_minutes`, `sla_due_at`, `urgency` and `summary`. New endpoints `/ops/notifications`, `/ops/alerts/check` and `/ops/demo/scenarios`, and `judgement.completed` events carry the Monitor's per-judgement summary (FR-17.1).
+  - Public human data: HelpSteer3 instead of MT-Bench.
+  - Evaluation: pre-registered protocols (`docs/eval_protocol.md`, `docs/eval_protocol_v2.md`) with a frozen hash, and a fresh held-out set for v2 instead of re-using the test split.
+  - Judge: rubric 1.1 lets trivially passing must-pass checks skip the quote, with code-verified urgency evidence (§6.3), and the S3 panel near-tie rule.
 - v1.0: initial specification.
 - v1.1 (2026-10-19): zero-cost requirement (G7, NFR-12) and free provider choices (§16 Q2); FR-16 Judge Workbench (human-in-the-loop judge calibration, not RLHF) with API endpoints, `JudgeCorrection` model, and UI screen 8; judge validation based on planted-error controlled pairs + free public human-judgment sets + optional low-effort reviewer input instead of large-scale manual labeling (§10.1, §10.2, §10.4); repo layout (§13).
 - v1.4 (2026-10-29): open questions 3-6 resolved (webhook channel, n8n Form for handoff actions, FastAPI + React UI, CrewAI simulator); conversation graph loads context before triage (triage uses history and booking assistance flags).

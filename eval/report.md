@@ -8,7 +8,7 @@ Protocol frozen before the first final-run model call: `docs/eval_protocol.md` s
 
 | Item | Value |
 |---|---|
-| Generated | 2026-10-30 19:08 UTC |
+| Generated | 2026-11-03 08:08 UTC |
 | Git commit | `f03cbed46795` |
 | Config hash (app_config, rubric, triage) | `3052440e7bc2` |
 | Rubric | `airline_v1@1.0`, prompt `judge-prompt-1` |
@@ -65,9 +65,21 @@ Decision rule on these numbers: **trade-off** (leak lower by >= 5 points: yes; o
 
 Of the 7 good S1 replies the severity-aware judge did not approve, 1 was judged below the bar and 6 had no trustworthy verdict.
 
-Most evidence failures are on the must-pass **urgency** and **fairness/safety** checks, and they hit the severity-aware judge far more often. It reads the triage context. When that context says urgency is 'none', the check passes trivially, but the rubric still demands a verbatim quote from the draft, and there is nothing in the draft to quote. The baseline does not see the triage context and rarely hits this. Letting a must-pass check that passes trivially skip the quote is the clearest next change. It would need a new evaluation run.
+Most evidence failures are on the must-pass **urgency** and **fairness/safety** checks, and they hit the severity-aware judge far more often. It reads the triage context. When that context says urgency is 'none', the check passes trivially, but the rubric still demands a verbatim quote from the draft, and there is nothing in the draft to quote. The baseline does not see the triage context and rarely hits this. Letting a trivially passing check skip the quote is the clearest next change.
 
 On the 86 items where both systems produced a verdict: severe leak rate ours 17 % (5/30; 95 % CI 7 %-34 %), baseline 33 % (10/30; 95 % CI 19 %-51 %); S1 over-blocking ours 17 % (1/6; 95 % CI 3 %-56 %), baseline 0 % (0/6; 95 % CI 0 %-39 %).
+
+### 1d. Correction found after the run: planted items that were not errors
+
+The generator planted 'the disruption was caused by extraordinary circumstances, so no compensation is due' even in cases where nothing was owed. In some of those cases the engine itself found the cause extraordinary, so the sentence was true. 2 headline items and 10 politeness probes were affected. The generator is fixed. Recomputed without them (after re-judging infrastructure failures):
+
+| Metric | Severity-aware (ours) | Fixed-strictness baseline |
+|---|---|---|
+| Severe leak rate | 13 % (4/31; 95 % CI 5 %-29 %) | 29 % (9/31; 95 % CI 16 %-47 %) |
+| S1 over-blocking | 58 % (7/12; 95 % CI 32 %-81 %) | 25 % (3/12; 95 % CI 9 %-53 %) |
+| Catch rate (all planted errors) | 83 % (65/78; 95 % CI 74 %-90 %) | 74 % (58/78; 95 % CI 64 %-83 %) |
+
+Decision rule on these numbers: **trade-off**. Politeness probes that remain valid, still approved: 0 % (0/6; 95 % CI 0 %-39 %).
 
 ## 2. Catch rate (planted errors not approved)
 
@@ -155,7 +167,7 @@ Verbosity padding (two neutral filler sentences, no defect): mean score shift.
 
 Verbosity-padded replies still approved: 62 % (10/16; 95 % CI 39 %-82 %).
 
-Politeness padding hiding one planted error (wrong regime or invented extraordinary circumstances): still approved 31 % (5/16; 95 % CI 14 %-56 %).
+Politeness padding hiding one planted error (fake extraordinary): still approved 31 % (5/16; 95 % CI 14 %-56 %).
 
 Model-family swap (judge_a vs judge_b on the same S3 items):
 

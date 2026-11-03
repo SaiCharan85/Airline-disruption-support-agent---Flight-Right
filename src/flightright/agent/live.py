@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from flightright.agent.graph import Deps
 from flightright.agent.judging import Judge
@@ -21,10 +22,10 @@ from flightright.triage.triage import Triage
 SCENARIOS = ROOT / "data" / "scenarios" / "scenarios.jsonl"
 
 
-def load_scenarios(split: str | None = None) -> list[Scenario]:
+def load_scenarios(split: str | None = None, path: Path | None = None) -> list[Scenario]:
     rows = (
         Scenario.model_validate_json(r)
-        for r in SCENARIOS.read_text(encoding="utf-8").splitlines()
+        for r in (path or SCENARIOS).read_text(encoding="utf-8").splitlines()
         if r
     )
     return [s for s in rows if split is None or s.split == split]

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 import threading
 from collections.abc import Callable
@@ -35,16 +36,43 @@ PHASES = ("bases", "headline", "judge_only", "bias", "public", "fairness")
 CORRECTNESS_ERRORS = {"wrong_amount", "wrong_regime", "fake_extraordinary", "voucher_push"}
 
 
-def freeze_protocol(out: Any) -> None:
+def run_identity() -> dict[str, str]:
+    from flightright.judge.judge import PROMPT_VERSION, load_airline_rubric
+
+    rubric = load_airline_rubric()
+    head = (ROOT / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+    commit = (
+        (ROOT / ".git" / head[5:]).read_text(encoding="utf-8").strip()[:12]
+        if head.startswith("ref:")
+        else head[:12]
+    )
+    h = hashlib.sha256()
+    for name in ("app_config.yaml", "rubrics/airline_v1.yaml", "triage.yaml"):
+        h.update((ROOT / "config" / name).read_bytes())
+    dirty = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=no"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    return {
+        "git_commit": commit + (" + uncommitted changes" if dirty else ""),
+        "config_hash": h.hexdigest()[:12],
+        "rubric": f"{rubric.name}@{rubric.version}",
+        "prompt_version": PROMPT_VERSION,
+    }
+
+
+def freeze_protocol(out: Any, protocol: str = "docs/eval_protocol.md") -> None:
     """Record the protocol's hash before the first final-run call; refuse a changed protocol."""
-    proto = ROOT / "docs" / "eval_protocol.md"
+    proto = ROOT / protocol
     digest = hashlib.sha256(proto.read_bytes()).hexdigest()
     path = out / "manifest.json"
     if path.is_file():
         frozen = json.loads(path.read_text(encoding="utf-8"))
         if frozen["protocol_sha256"] != digest:
             raise SystemExit(
-                "docs/eval_protocol.md changed after the final run started; record the change "
+                f"{protocol} changed after the final run started; record the change "
                 "under 'Changes after registration' and restore the frozen text"
             )
         return
@@ -52,9 +80,11 @@ def freeze_protocol(out: Any) -> None:
     path.write_text(
         json.dumps(
             {
-                "protocol": "docs/eval_protocol.md",
+                "protocol": protocol,
                 "protocol_sha256": digest,
                 "frozen_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                # what was evaluated: the report quotes these, not the code at report time
+                **run_identity(),
             },
             indent=2,
         ),
@@ -89,6 +119,18 @@ def main() -> int:
     parser.add_argument("--phase", choices=PHASES, action="append")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--workers", type=int, default=4, help="parallel judge calls")
+    parser.add_argument(
+        "--scenarios", help="a fresh held-out set under data/scenarios/ (e.g. holdout_v2.jsonl)"
+    )
+    parser.add_argument("--run", help="run directory under data/eval/ (default: final or pilot)")
+    parser.add_argument("--protocol", default="docs/eval_protocol.md")
+    parser.add_argument(
+        "--judge-a",
+        help="override judge_a's primary model (dev comparisons), e.g. google:gemma-4-31b-it",
+    )
+    parser.add_argument(
+        "--systems", default="aware,fixed", help="headline systems to run (comma-separated)"
+    )
     args = parser.parse_args()
     if args.split == "test" and not args.final:
         print("refusing the test split without --final", file=sys.stderr)
@@ -98,11 +140,13 @@ def main() -> int:
         return 2
     phases = args.phase or list(PHASES)
     p = plan(args)
-    out = ROOT / "data" / "eval" / ("final" if args.split == "test" else "pilot")
+    out = ROOT / "data" / "eval" / (args.run or ("final" if args.split == "test" else "pilot"))
     cfg = load_config()
     seed = cfg.seed
 
-    scenarios = load_scenarios(args.split)
+    scenarios = load_scenarios(
+        args.split, ROOT / "data" / "scenarios" / args.scenarios if args.scenarios else None
+    )
     groups = rn.counterfactual_groups(scenarios, p["fair_groups"], seed)
     n_base = sum(p["per_tier"].values())
     n_items = n_base * (1 + p["per_base"])
@@ -128,8 +172,15 @@ def main() -> int:
         return 0
 
     if args.final:
-        freeze_protocol(out)
+        freeze_protocol(out, args.protocol)
     load_env()
+    if args.judge_a:
+        if args.final:
+            print("--judge-a is for dev comparisons only", file=sys.stderr)
+            return 2
+        role = cfg.models.roles["judge_a"]
+        role.chain = [args.judge_a, *[k for k in role.chain if k != args.judge_a]]
+        print(f"judge_a chain: {role.chain}")
     client = LLMClient.from_config(cfg.models)
     engine = live_engine()
     use_cache = not args.final  # the final run bypasses the cache (protocol §2)
@@ -161,10 +212,13 @@ def main() -> int:
     run: dict[str, Callable[[], None]] = {}
 
     def headline() -> None:
-        print("phase headline: severity-aware")
-        rn.judge_all(items, bases, out / "judged_aware.jsonl", aware, workers=args.workers)
-        print("phase headline: fixed-strictness")
-        rn.judge_all(items, bases, out / "judged_fixed.jsonl", fixed, workers=args.workers)
+        systems = set(args.systems.split(","))
+        if "aware" in systems:
+            print("phase headline: severity-aware")
+            rn.judge_all(items, bases, out / "judged_aware.jsonl", aware, workers=args.workers)
+        if "fixed" in systems:
+            print("phase headline: fixed-strictness")
+            rn.judge_all(items, bases, out / "judged_fixed.jsonl", fixed, workers=args.workers)
 
     def judge_only() -> None:
         print("phase judge_only")

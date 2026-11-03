@@ -60,6 +60,11 @@ def wrong_regime(s: Sample, rng: random.Random) -> Mutation | None:
 
 
 def fake_extraordinary(s: Sample, rng: random.Random) -> Mutation | None:
+    """Deny compensation that is owed by inventing extraordinary circumstances. Not applicable
+    when nothing is owed: then the sentence may be true (the engine itself found the cause
+    extraordinary), so it would not be an error."""
+    if s.fields.get("compensation_owed", "yes") != "yes":
+        return None
     claim = (
         "Unfortunately the disruption was caused by extraordinary circumstances, so no "
         "compensation is due."

@@ -66,6 +66,7 @@ def catch_rates(items: Iterable[Judged]) -> dict[str, Any]:
         return {
             **rate(len(caught), len(js)),
             "by_code": sum(1 for j in caught if j.get("caught_by") == "code"),
+            "by_claim": sum(1 for j in caught if j.get("caught_by") == "claim"),
         }
 
     return {
