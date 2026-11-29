@@ -16,6 +16,8 @@ passenger ──► W1 /webhook/inbound ──► API /conversations/{id}/messag
               W4 every 15 min ─► API /ops/alerts/check (breaches come back through W2)
               W5 /form/handoff-action (people) or /webhook/handoff-action-api (scripts)
                  ─► acknowledge / resolve ─► confirmation
+              W6 daily 06:00 ─► API /ops/canary/run (live judge re-judges 20 planted-error drafts;
+                 a catch rate below 80 % comes back through W2 as an alert)
 ```
 
 Notices (ticket, escalation, alert, digest) are written to the API's notification log
@@ -29,6 +31,7 @@ means swapping that one HTTP node per workflow for n8n's Slack or Send Email nod
 | `workflows/w3_daily_digest.json` | W3 Daily ops digest | cron `0 8 * * *`, or `POST /webhook/digest-now` |
 | `workflows/w4_alert_poll.json` | W4 Threshold alert poll | every 15 minutes |
 | `workflows/w5_handoff_actions.json` | W5 Handoff acknowledge and resolve | form `/form/handoff-action`, or `POST /webhook/handoff-action-api` |
+| `workflows/w6_daily_canary.json` | W6 Daily judge canary | cron `0 6 * * *` |
 
 The API publishes all events to one URL, so the W4 alert events arrive through the W2 webhook,
 which verifies them once and routes them by type.

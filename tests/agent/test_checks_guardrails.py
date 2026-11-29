@@ -145,3 +145,17 @@ def test_holding_messages_carry_no_amounts(reason: str) -> None:
         "as soon as possible" in handoff.holding_message(reason, "S1", 240)
         or reason == "no_booking"
     )
+
+
+def test_FR_2_4_care_and_money_questions_are_on_topic() -> None:
+    """Short questions a disrupted passenger asks without naming the flight are not off-topic."""
+    for q in (
+        "Will you pay for something to eat?",
+        "How much money do I get for this?",
+        "Am I owed anything for this disruption?",
+        "Do I get vouchers for meals and drinks?",
+        "What are my options to still get to my destination?",
+        "What help do I get while waiting, like food?",
+    ):
+        assert not guardrails.check(q).off_topic, q
+    assert guardrails.check("Can you recommend a good pizza recipe please").off_topic

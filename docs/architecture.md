@@ -11,6 +11,7 @@ How the pieces fit together, and which part owns which decision. The full requir
 | What the passenger is owed (compensation, care, refund/rerouting, regime) | **Rules engine** (`rules/`, YAML rulesets) | Deterministic, tested against 37 hand-worked cases; an LLM never states a number the engine did not produce |
 | How severe the case is (S1–S4) | **Triage**: rules and an LLM, the higher tier wins (`triage/`) | Missing a severe case is worse than over-triaging, so neither source can lower the other |
 | What the reply says | **Support agent** LLM (`agent/drafting.py`) | Language, empathy and structure are model work |
+| Whether a past draft can be reused | **Semantic cache** (`llm/semantic_cache.py`) | Only for identical case facts and a same-meaning question; the reused draft is still checked and judged |
 | Whether the reply's facts are right | **Code checks** (`agent/checks.py`) | Amounts, rights, voucher consent, care, timelines and promises are compared with the engine's output. A failed check cannot be overridden |
 | Whether the reply is good enough to send | **Judge** scores, then **code decides** (`judge/judge.py`, SPEC §6.3) | The model grades eight dimensions with quoted evidence; the tier's bars and the S3 panel rule turn the scores into approve / revise / handoff |
 | Side effects (vouchers, rebooking, tickets) | **Graph code** (`agent/graph.py`) | Idempotent per conversation; the LLM only describes what code already did |

@@ -73,6 +73,7 @@ class Setup:
             checkpoint_path=tmp / "cp.sqlite3",
             actions_path=tmp / "a.sqlite3",
             history_path=tmp / "h.sqlite3",
+            eval_dir=tmp / "eval",
         )
         self.runtime = Runtime(
             cfg,
@@ -480,3 +481,19 @@ def test_demo_scenarios_endpoint_lists_registered_dev_cases(make) -> None:  # ty
     rows = s.http.get("/ops/demo/scenarios?tier=S3", headers=OPS).json()
     assert [r["scenario_id"] for r in rows] == ["SC-1"]
     assert s.http.get("/ops/demo/scenarios").status_code == 401
+
+
+def test_FR_17_4_canary_endpoints(make, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from flightright.judge import canary
+
+    s = make([])
+    items = canary.load()[:2]
+    s.runtime.options.canary_path = tmp_path / "set.jsonl"
+    s.runtime.options.canary_path.write_text(
+        "".join(i.model_dump_json() + "\n" for i in items), encoding="utf-8"
+    )
+    assert s.http.get("/ops/canary", headers=OPS).json() == {"latest": None, "history": []}
+    assert s.runtime.run_canary(blocking=True)
+    latest = s.http.get("/ops/canary", headers=OPS).json()["latest"]
+    assert latest["n"] == 2 and latest["catch_rate"] is not None
+    assert s.http.post("/ops/canary/run").status_code == 401

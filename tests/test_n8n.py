@@ -16,9 +16,9 @@ def nodes_of(type_: str) -> list[tuple[str, dict[str, Any]]]:
     return [(f, n) for f, wf in WORKFLOWS.items() for n in wf["nodes"] if n["type"] == type_]
 
 
-def test_FR_12_all_five_workflows_exported() -> None:
+def test_FR_12_all_workflows_exported() -> None:
     names = sorted(wf["name"].split()[0] for wf in WORKFLOWS.values())
-    assert names == ["W1", "W2", "W3", "W4", "W5"]
+    assert names == ["W1", "W2", "W3", "W4", "W5", "W6"]
 
 
 @pytest.mark.parametrize("filename", sorted(WORKFLOWS))

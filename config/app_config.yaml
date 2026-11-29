@@ -74,6 +74,18 @@ agent:
   reply_max_words: 220
   checkpoint_path: .cache/stores/checkpoints.sqlite3
 
+# Fact-locked semantic cache for first-turn drafts (src/flightright/llm/semantic_cache.py).
+# Reuses an approved draft only for identical case facts and a question of the same meaning; the
+# reused draft is still checked and judged. The judge itself is never cached.
+semantic_cache:
+  enabled: true
+  embedder: ollama                    # local and free; skipped with a warning if Ollama is not running
+  model: embeddinggemma-2:270m        # checked: 2026-11-18 (newest small embedding model in Ollama's library)
+  base_url: http://localhost:11434
+  prefix: "task: sentence similarity | query: "
+  threshold: 0.89                     # lowest threshold with no wrong hits in the sweep (docs/semantic_cache.md)
+  path: .cache/stores/semantic_cache.sqlite3
+
 # Judge Workbench (FR-16) and Judge Monitor alerts (FR-17.5).
 judge:
   exemplars_enabled: true
@@ -85,6 +97,7 @@ alerts:
   panel_disagreement_rate: 0.3        # share of S3 panels that disagree, rolling 1 h
   judge_unavailable_rate: 0.1         # share of judgements without a trustworthy verdict, rolling 1 h
   handoff_rate: 0.6
+  canary_catch_rate_min: 0.8          # daily canary (FR-17.4): alert when the judge catches fewer of the 20 planted errors
   dedupe_minutes: 60
 
 # Minutes until a human must acknowledge a handoff, per tier (W2 escalates after this).

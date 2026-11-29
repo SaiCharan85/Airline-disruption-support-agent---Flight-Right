@@ -32,8 +32,11 @@ HUMAN_REQUEST = re.compile(
 )
 TRAVEL_WORDS = re.compile(
     r"\b(flight|flights|fly|flying|delay\w*|cancel\w*|booking|book\w*|airport|gate|seat|board\w*|"
-    r"refund\w*|compensat\w*|voucher|hotel|travel\w*|trip|plane|airline|connection|baggage|luggage|"
-    r"ticket|reroute|rebook\w*|stranded|eu261|passenger|departure|arrival|landed|missed)\b",
+    r"refund\w*|compensat\w*|vouchers?|hotel|travel\w*|trip|plane|airline|connection|baggage|"
+    r"luggage|ticket|reroute|rebook\w*|stranded|eu261|passenger|departure|arrival|landed|missed|"
+    # what a disrupted passenger asks about without naming the flight: care, money, options
+    r"meals?|food|eat|eating|drinks?|money|pay|paid|owed?|payout|destination|options?|"
+    r"wait\w*|stuck|disruption)\b",
     re.IGNORECASE,
 )
 BOOKING_REF = re.compile(r"\b(?=[A-Z0-9]{6}\b)(?=.*\d)(?=.*[A-Z])[A-Z0-9]{6}\b")

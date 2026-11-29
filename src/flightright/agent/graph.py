@@ -10,6 +10,8 @@ only writes text (the reply draft and the handoff summary).
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import re
 import uuid
 from collections.abc import Callable
@@ -26,6 +28,7 @@ from flightright.agent import drafting, guardrails, handoff
 from flightright.agent.judging import Judge
 from flightright.config import AppConfig
 from flightright.llm.client import LLMClient
+from flightright.llm.semantic_cache import CacheHit, Personal, SemanticCache, fact_fingerprint
 from flightright.llm.types import LLMUnavailableError
 from flightright.models import (
     Booking,
@@ -61,6 +64,7 @@ PER_TURN_KEYS = (
     "handoff_reason",
     "reply",
     "outcome",
+    "draft_cache",
 )
 
 
@@ -93,6 +97,7 @@ class State(TypedDict, total=False):
     handoff_reason: str | None
     reply: str | None
     outcome: dict[str, Any] | None
+    draft_cache: dict[str, Any] | None  # semantic-cache key of this turn (first turn only)
     route: str
 
 
@@ -105,6 +110,7 @@ class Deps:
     tools: AgentTools
     judge: Judge
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    semantic_cache: SemanticCache | None = None  # fact-locked draft cache (llm/semantic_cache.py)
 
 
 def _event(state: State, deps: Deps, name: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -414,28 +420,45 @@ def build_graph(
             scheduled_departure=booking.case.scheduled_departure,
         )
         prompt = drafting.user_prompt(facts, state.get("transcript", []), state.get("guidance", []))
-        if deps.client is None:
-            return {"route": "handoff", "handoff_reason": "llm_unavailable"}
-        try:
-            res = deps.client.text(
-                drafting.ROLE,
-                drafting.INSTRUCTIONS.format(max_words=cfg.agent.reply_max_words),
-                prompt,
-            )
-        except LLMUnavailableError:
-            return {"route": "handoff", "handoff_reason": "llm_unavailable"}
         attempts = state.get("attempts", [])
+        cache_key, hit = _draft_cache_lookup(state, booking, triage, ent, ctx, attempts)
+        if hit is not None:
+            text, model = hit.text, "semantic-cache"
+        else:
+            if deps.client is None:
+                return {"route": "handoff", "handoff_reason": "llm_unavailable"}
+            try:
+                res = deps.client.text(
+                    drafting.ROLE,
+                    drafting.INSTRUCTIONS.format(max_words=cfg.agent.reply_max_words),
+                    prompt,
+                )
+            except LLMUnavailableError:
+                return {"route": "handoff", "handoff_reason": "llm_unavailable"}
+            text, model = res.value, res.meta.model
         attempt = DraftAttempt(
             attempt_id=uuid.uuid4().hex,
             conversation_id=state["conversation_id"],
             attempt_no=len(attempts) + 1,
-            draft_text=res.value,
+            draft_text=text,
             tool_calls=list(deps.tools.calls),
-            model=res.meta.model,
+            model=model,
             created_at=deps.clock(),
         )
+        cache_info: dict[str, Any] = {}
+        if hit is not None:
+            cache_info = {
+                "cache": "hit",
+                "similarity": round(hit.similarity, 3),
+                "cache_entry": hit.entry_id,
+            }
+        elif cache_key is not None:
+            cache_info = {"cache": "miss"}
         events = _event(
-            state, deps, "draft.created", {"attempt_no": attempt.attempt_no, "model": attempt.model}
+            state,
+            deps,
+            "draft.created",
+            {"attempt_no": attempt.attempt_no, "model": attempt.model, **cache_info},
         )
         if attempt.attempt_no > 1:
             events = _event(
@@ -444,11 +467,50 @@ def build_graph(
                 "revision.started",
                 {"guidance": state.get("guidance", [])},
             )
-        return {
+        out_draft: dict[str, Any] = {
             "attempts": [*attempts, attempt.model_dump(mode="json")],
             "events": events,
             "route": "checks",
         }
+        if cache_key is not None and attempt.attempt_no == 1:
+            out_draft["draft_cache"] = {**cache_key, "from_cache": hit is not None}
+        return out_draft
+
+    def _draft_cache_lookup(
+        state: State,
+        booking: Booking,
+        triage: TriageResult,
+        ent: Entitlement,
+        ctx: dict[str, Any],
+        attempts: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any] | None, CacheHit | None]:
+        """First draft of a conversation's first turn only: later turns depend on the whole
+        conversation, revisions on the judge's guidance."""
+        cache = deps.semantic_cache
+        passenger_msgs = [t for t in state.get("transcript", []) if t["role"] == "passenger"]
+        if cache is None or attempts or len(passenger_msgs) != 1:
+            return None, None
+        facts = {
+            "entitlement": ent.model_dump(mode="json", exclude={"reason_trace"}),
+            "tier": triage.tier,
+            "urgency": triage.urgency,
+            "flags": sorted(triage.vulnerability_flags),
+            "repeat_contact": bool(ctx.get("repeat_contacts")),
+            "disruption": booking.case.disruption_type,
+            "flight": ctx.get("flight"),
+            "actions": state.get("actions", []),
+            "rebooking": ctx.get("rebooking", []),
+            "guard": {k: state["guard"].get(k) for k in ("injection", "abusive")},
+            "playbook": hashlib.sha256(str(ctx.get("playbook", "")).encode()).hexdigest()[:12],
+        }
+        key = {"fingerprint": fact_fingerprint(facts), "question": passenger_msgs[0]["text"]}
+        personal = Personal.from_actions(
+            state.get("actions", []), booking.passenger_name, booking.booking_ref
+        )
+        try:
+            return key, cache.lookup(key["fingerprint"], key["question"], personal)
+        except Exception:  # embedder down: draft normally, never fail the turn
+            return None, None
 
     def run_checks(state: State) -> dict[str, Any]:
         ent = Entitlement.model_validate(state["entitlement"])
@@ -609,6 +671,7 @@ def build_graph(
         incoming = state["incoming"] or {}
         reply = state.get("reply") or ""
         status = "handed_off" if state.get("status") == "handed_off" else "answered"
+        _store_approved_draft(state, reply, status)
         ticket = state.get("ticket")
         outcome = {
             "reply_text": reply,
@@ -635,6 +698,19 @@ def build_graph(
             "status": "handed_off" if status == "handed_off" else "active",
             "events": _event(state, deps, "reply.sent", {"status": status}),
         }
+
+    def _store_approved_draft(state: State, reply: str, status: str) -> None:
+        """Only replies that passed code checks and the judge enter the cache."""
+        key, booking = state.get("draft_cache"), state.get("booking")
+        if deps.semantic_cache is None or not key or key.get("from_cache") or not booking:
+            return
+        if status != "answered" or not reply:
+            return
+        personal = Personal.from_actions(
+            state.get("actions", []), booking["passenger_name"], booking["booking_ref"]
+        )
+        with contextlib.suppress(Exception):  # a cache write never fails a reply
+            deps.semantic_cache.store(key["fingerprint"], key["question"], reply, personal)
 
     # ---------------------------------------------------------------- wiring
 

@@ -12,6 +12,7 @@ from flightright.agent.service import ConversationService
 from flightright.config import RoleConfig, load_config
 from flightright.llm.cache import LLMCache
 from flightright.llm.client import LLMClient
+from flightright.llm.semantic_cache import SemanticCache
 from flightright.llm.testing import ScriptedProvider, models_cfg
 from flightright.llm.types import LLMError
 from flightright.llm.usage import UsageLedger
@@ -87,6 +88,7 @@ def build_harness(
     fare: int = 250,
     checkpoint: str = ":memory:",
     airline: MockAirline | None = None,
+    semantic_cache: SemanticCache | None = None,
 ) -> Harness:
     cfg = load_config()
     mcfg = models_cfg(
@@ -118,5 +120,6 @@ def build_harness(
         tools=tools,
         judge=judge or CodeChecksOnlyJudge(),
         clock=lambda: NOW,
+        semantic_cache=semantic_cache,
     )
     return Harness(ConversationService(deps, checkpoint), airline, provider)

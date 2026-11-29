@@ -209,6 +209,7 @@ export type Metrics = {
   models: Record<string, number>;
   quota_today: Record<string, { requests: number; tokens: number; rpd_limit: number | null }>;
   quality_signals: Record<string, unknown>;
+  semantic_cache: { entries: number; hits: number; misses: number; hit_rate: number | null; threshold: number } | null;
 };
 
 export type Notification = { id: number; kind: string; ticket_id: string | null; channel: string; text: string; created_at: string };

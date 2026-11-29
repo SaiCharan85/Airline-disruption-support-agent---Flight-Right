@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, Gauge, Hourglass, Pause, Play, Users } from "lucide-react";
+import { Activity, AlertTriangle, Database, Gauge, Hourglass, Pause, Play, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Open } from "../App";
 import { api, stream, type Judgement, type Metrics, type Notification, type StreamEvent } from "../api";
@@ -128,9 +128,29 @@ export function Monitor({ open }: { open: Open }) {
         />
         <Tile
           icon={<Gauge size={14} />}
+          label="Daily canary catch rate"
+          value={q.canary?.catch_rate !== undefined && q.canary?.catch_rate !== null ? pct(q.canary.catch_rate) : "n/a"}
+          sub={
+            q.canary?.at
+              ? `${q.canary.caught}/${q.canary.judged ?? q.canary.n} judged · ${q.canary.unavailable ?? 0} no verdict · ${String(q.canary.at).slice(0, 10)}`
+              : "runs daily via n8n (W6)"
+          }
+        />
+        <Tile
+          icon={<Gauge size={14} />}
           label="Reviewer agreement"
           value={pct(q.reviewer_agreement as number | undefined)}
           sub={`${q.corrections ?? 0} workbench corrections`}
+        />
+        <Tile
+          icon={<Database size={14} />}
+          label="Draft cache hit rate"
+          value={m?.semantic_cache ? pct(m.semantic_cache.hit_rate) : "off"}
+          sub={
+            m?.semantic_cache
+              ? `${m.semantic_cache.hits} hits · ${m.semantic_cache.misses} misses · ${m.semantic_cache.entries} stored`
+              : "fact-locked semantic cache disabled"
+          }
         />
       </div>
       <div className="grid two" style={{ marginTop: 14 }}>

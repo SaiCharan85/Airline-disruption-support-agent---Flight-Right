@@ -31,7 +31,9 @@ from flightright.agent.live import load_scenarios, scenario_clock
 from flightright.agent.service import ConversationService, MessageOutcome
 from flightright.api.store import OpsStore
 from flightright.config import ROOT, AppConfig
+from flightright.judge import canary
 from flightright.llm.client import LLMClient
+from flightright.llm.semantic_cache import SemanticCache
 from flightright.models import Booking
 from flightright.rules.engine import EntitlementEngine
 from flightright.services.actions import ActionStore
@@ -161,6 +163,8 @@ class RuntimeOptions:
     checkpoint_path: Path | str = ROOT / ".cache" / "stores" / "checkpoints.sqlite3"
     actions_path: Path | str = ROOT / ".cache" / "stores" / "actions.sqlite3"
     history_path: Path | str = ROOT / ".cache" / "stores" / "history.sqlite3"
+    canary_path: Path = canary.CANARY_SET
+    eval_dir: Path = ROOT / "data" / "eval"
 
 
 class Runtime:
@@ -174,6 +178,7 @@ class Runtime:
         publisher: EventPublisher | None = None,
         raw_config: dict[str, Any] | None = None,
         triage: Triage | None = None,
+        semantic_cache: SemanticCache | None = None,
     ) -> None:
         self.cfg = cfg
         self.raw = raw_config or yaml.safe_load(
@@ -229,9 +234,12 @@ class Runtime:
             tools=tools,
             judge=self.judge,
             clock=self.now,
+            semantic_cache=semantic_cache,
         )
+        self.semantic_cache = semantic_cache
         self.service = ConversationService(deps, self.options.checkpoint_path)
         self._alerted: dict[str, datetime] = {}
+        self._canary_lock = threading.Lock()
 
     # ---------------------------------------------------------------- clock and bookings
 
@@ -408,13 +416,14 @@ class Runtime:
             "models": dict(models),
             "quota_today": quota,
             "quality_signals": self.quality_signals(),
+            "semantic_cache": self.semantic_cache.stats() if self.semantic_cache else None,
         }
 
     def quality_signals(self) -> dict[str, Any]:
         """FR-17.3: latest offline quality numbers (eval / canary runs) plus reviewer agreement."""
         out: dict[str, Any] = {}
-        for name in ("planted_errors", "judge_consistency", "fairness"):
-            path = ROOT / "data" / "eval" / f"{name}.json"
+        for name in ("planted_errors", "judge_consistency", "fairness", "canary"):
+            path = self.options.eval_dir / f"{name}.json"
             if path.is_file():
                 out[name] = json.loads(path.read_text(encoding="utf-8"))
         corrections = self.store.corrections()
@@ -423,6 +432,48 @@ class Runtime:
             out["reviewer_agreement"] = agree / len(corrections)
             out["corrections"] = len(corrections)
         return out
+
+    def run_canary(self, blocking: bool = False) -> bool:
+        """FR-17.4: judge the fixed canary drafts with the live judge (in the background unless
+        `blocking`). Returns False if a run is already in progress or there is no canary set."""
+        items = canary.load(self.options.canary_path)
+        if not items or not self._canary_lock.acquire(blocking=False):
+            return False
+
+        def work() -> None:
+            try:
+                result = canary.run(self.judge, items)
+                canary.save(result, self.options.eval_dir)
+                alerts = self.raw.get("alerts", {})
+                floor = float(alerts.get("canary_catch_rate_min", 0.8))
+                if result["catch_rate"] is not None and result["catch_rate"] < floor:
+                    self.publisher.publish(
+                        "metrics.threshold_breached",
+                        {
+                            "metric": "canary_catch_rate",
+                            "value": result["catch_rate"],
+                            "limit": floor,
+                        },
+                    )
+                ceiling = float(alerts.get("judge_unavailable_rate", 0.1))
+                no_verdict = result["unavailable"] / result["n"]
+                if no_verdict > ceiling:
+                    self.publisher.publish(
+                        "metrics.threshold_breached",
+                        {
+                            "metric": "canary_unavailable_rate",
+                            "value": no_verdict,
+                            "limit": ceiling,
+                        },
+                    )
+            finally:
+                self._canary_lock.release()
+
+        if blocking:
+            work()
+        else:
+            threading.Thread(target=work, daemon=True).start()
+        return True
 
     def check_alerts(self) -> list[str]:
         """FR-17.5: emit metrics.threshold_breached (deduplicated) when a rolling rate crosses

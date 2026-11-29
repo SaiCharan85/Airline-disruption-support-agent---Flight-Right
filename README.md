@@ -79,6 +79,11 @@ rubric, but the S2 bar everywhere, no panel, and no triage context.
   - severe leaks fell to 1 of 32 (McNemar p = 0.06).
 - **v2 and v3 each used a freshly generated held-out set,** because the v1 test split was already
   used. Compare each judge with the baseline in the same run, not across runs.
+- **Pooled over the three runs** (an exploratory analysis, not pre-registered): across 96 severe
+  cases the severity-aware judge let 8 % of bad replies through against the baseline's 25 %. Of the
+  20 cases where the two judges disagreed, the severity-aware judge was the one that blocked in 18.
+  An exact McNemar test on those pairs gives p = 0.0004 ([docs/pooled_analysis.md](docs/pooled_analysis.md)).
+  Over-blocking of simple cases is 44 % against 33 %, and v1 accounts for that gap.
 
 **Other results** (v1 held-out test split unless noted):
 
@@ -117,12 +122,15 @@ records and reads only from the API:
 - **Scorecard and diff:** per-dimension scores against the tier's bar, with each evidence quote
   highlighted inside the draft. Then the guidance the agent received, and a word-level diff of the
   failed draft against its revision.
+- **Draft cache:** a repeated question about the same situation, such as many passengers on one cancelled flight, reuses an approved draft instead of calling the model again. Reuse needs both identical case facts and a question of the same meaning, measured with local embeddings. The reused draft is still checked and judged. On 144 repetitive questions it served 40 % from the cache with no wrong reuse, answering in 0.1 s instead of 2 s ([docs/semantic_cache.md](docs/semantic_cache.md)).
 - **Judge Monitor:** a live feed of every verdict across conversations, plus rolling metrics:
   - decisions per tier;
   - pass rate per dimension;
   - S3 panel disagreement and judge latency;
   - free-tier quota per model;
-  - quality signals from the latest evaluation, and alert history.
+  - quality signals from the latest evaluation, and alert history;
+  - a daily canary: n8n has the live judge re-judge 20 fixed planted-error drafts every morning, and
+    an alert fires when it catches fewer than 80 % of them.
 - **Judge Workbench:**
   - one-click corrections ("the judge was right", or override a score, verdict or decision);
   - "for messages like this, a good reply looks like this" examples;

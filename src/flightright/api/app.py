@@ -24,6 +24,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from flightright.agent.guardrails import mask_for_logs
 from flightright.api.runtime import Runtime
 from flightright.config import ROOT
+from flightright.judge.canary import history as canary_history
 from flightright.models import Booking
 from flightright.services.history import PriorCase
 from flightright.services.history import Resolution as HistoryResolution
@@ -498,6 +499,16 @@ def create_app(runtime: Runtime, api_key: str, admin_key: str) -> FastAPI:
                 "detail": "run the evaluation to compute counterfactual gaps",
             }
         return {"available": True, **json.loads(path.read_text(encoding="utf-8"))}
+
+    @app.post("/ops/canary/run", status_code=202, dependencies=[Depends(ops)])
+    def canary_run() -> dict[str, bool]:
+        """FR-17.4: start the daily canary (n8n W6 calls this); results land in /ops/canary."""
+        return {"started": runtime.run_canary()}
+
+    @app.get("/ops/canary", dependencies=[Depends(ops)])
+    def canary_results() -> dict[str, Any]:
+        rows = canary_history(runtime.options.eval_dir)
+        return {"latest": rows[-1] if rows else None, "history": rows}
 
     @app.post("/ops/alerts/check", dependencies=[Depends(ops)])
     def alerts_check() -> dict[str, list[str]]:

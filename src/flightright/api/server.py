@@ -10,15 +10,33 @@ from __future__ import annotations
 import os
 
 import uvicorn
+import yaml
 from fastapi import FastAPI
 
 from flightright.agent.judging import CodeChecksOnlyJudge, Judge
 from flightright.agent.live import live_engine
 from flightright.api.app import create_app
 from flightright.api.runtime import Runtime
-from flightright.config import load_config, load_env
+from flightright.config import ROOT, load_config, load_env
 from flightright.judge import SeverityAwareJudge
 from flightright.llm.client import LLMClient
+from flightright.llm.semantic_cache import OllamaEmbedder, SemanticCache
+
+
+def semantic_cache() -> SemanticCache | None:
+    """The fact-locked draft cache, if enabled and the local embedder answers."""
+    sc = yaml.safe_load((ROOT / "config" / "app_config.yaml").read_text(encoding="utf-8")).get(
+        "semantic_cache", {}
+    )
+    if not sc.get("enabled"):
+        return None
+    embedder = OllamaEmbedder(sc["model"], sc["base_url"], sc.get("prefix", ""))
+    try:
+        embedder.embed(["ping"])
+    except Exception as exc:  # Ollama not running or model not pulled: run without the cache
+        print(f"semantic cache off: {sc['model']} at {sc['base_url']} unavailable ({exc})")
+        return None
+    return SemanticCache(ROOT / sc["path"], embedder, threshold=float(sc["threshold"]))
 
 
 def build() -> FastAPI:
@@ -32,7 +50,7 @@ def build() -> FastAPI:
         gap = int(rt.raw.get("judge", {}).get("panel_disagreement_min_gap", 2))
         return SeverityAwareJudge.for_client(client, exemplars=rt.exemplars, panel_min_gap=gap)
 
-    runtime = Runtime(cfg, client, live_engine(), judge_factory)
+    runtime = Runtime(cfg, client, live_engine(), judge_factory, semantic_cache=semantic_cache())
     api_key, admin_key = os.environ.get("OPS_API_KEY", ""), os.environ.get("OPS_ADMIN_KEY", "")
     if not api_key or not admin_key:
         raise SystemExit("OPS_API_KEY and OPS_ADMIN_KEY must be set (see .env.example)")
