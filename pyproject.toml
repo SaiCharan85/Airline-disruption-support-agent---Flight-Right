@@ -61,6 +61,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PTH"]
 "scripts/eval_report.py" = ["E501"]
 "scripts/eval_semantic_cache.py" = ["E501"]
 "scripts/eval_pooled.py" = ["E501"]
+"scripts/eval_rubric_change.py" = ["E501"]
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]

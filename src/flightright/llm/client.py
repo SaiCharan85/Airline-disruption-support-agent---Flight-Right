@@ -28,6 +28,7 @@ from flightright.llm.types import (
     LLMUnavailableError,
     Message,
     ProviderError,
+    ProviderTimeoutError,
     RateLimitedError,
     TransientProviderError,
 )
@@ -251,7 +252,8 @@ class LLMClient:
         self, provider: ChatProvider, key: str, request: ChatRequest, est: int
     ) -> tuple[ChatResult, list[float]]:
         """Up to RATE_LIMIT_RETRIES short rate-limit waits, or two waits after a transient
-        server error. Returns the result and the ledger booking of the call that succeeded."""
+        server error; a timeout is not retried on the same model. Returns the result and the
+        ledger booking of the call that succeeded."""
         waits = list(TRANSIENT_RETRY_WAITS_S)
         limited = 0
         booking = self.ledger.reserve(key, est)
@@ -265,6 +267,8 @@ class LLMClient:
                     raise
                 self.ledger.sleep(wait)
                 booking = self.ledger.reserve(key, est)
+            except ProviderTimeoutError:
+                raise
             except TransientProviderError:
                 if not waits:
                     raise

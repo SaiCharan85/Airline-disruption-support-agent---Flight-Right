@@ -664,7 +664,7 @@ unverified: []                         # list rule keys pending confirmation
 
 ## Changelog
 - v1.7 (2026-11-22): FR-17.4 daily canary built.
-  - The set is 20 fixed planted-error drafts from dev (`config/canary/canary_v1.jsonl`). Only errors the judge itself must catch are included; drafts that fail code checks are left out.
+  - The set is 20 fixed planted-error drafts from dev (`config/canary/canary_v2.jsonl`). Only errors the judge itself must catch at that tier are included: drafts that fail code checks, errors the current planted-error generator would no longer plant, and errors outside the tier's bar are left out.
   - n8n W6 calls `POST /ops/canary/run` daily at 06:00. Results go to `GET /ops/canary` and the Monitor's quality signals, The catch rate counts only drafts the judge actually scored; drafts with no trustworthy verdict are reported separately. A catch rate below `alerts.canary_catch_rate_min` (0.8), or a no-verdict share above `alerts.judge_unavailable_rate`, raises a threshold alert.
   - The pooled exact McNemar analysis across the v1-v3 held-out runs is recorded in `docs/pooled_analysis.md`. It is exploratory, not pre-registered.
 - v1.6 (2026-11-18): fact-locked semantic cache for first-turn drafts (`src/flightright/llm/semantic_cache.py`), an exception to exact-match-only caching.

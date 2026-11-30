@@ -560,7 +560,10 @@ def build_graph(
             route, reason = "handoff", "revisions_exhausted"
         else:
             route, reason = "finish", None
-        guidance = [f"{f.check_id}: {f.detail}" for f in failed] + verdict.revision_guidance
+        # The judge repeats failed code checks in its own guidance: keep each point once, in order
+        guidance = list(
+            dict.fromkeys([f"{f.check_id}: {f.detail}" for f in failed] + verdict.revision_guidance)
+        )
         out: dict[str, Any] = {
             "verdicts": [*state.get("verdicts", []), verdict.model_dump()],
             "guidance": guidance if route == "draft" else state.get("guidance", []),

@@ -13,6 +13,7 @@ from flightright.llm.types import (
     ChatRequest,
     ChatResult,
     ProviderError,
+    ProviderTimeoutError,
     RateLimitedError,
     TransientProviderError,
 )
@@ -77,6 +78,8 @@ class OpenAICompatProvider:
         start = time.perf_counter()
         try:
             response = self._http.post("chat/completions", json=request_body(request))
+        except httpx.TimeoutException as exc:
+            raise ProviderTimeoutError(f"{self.name}: {type(exc).__name__}: {exc}") from exc
         except httpx.HTTPError as exc:
             raise TransientProviderError(f"{self.name}: {type(exc).__name__}: {exc}") from exc
         if response.status_code == 429:

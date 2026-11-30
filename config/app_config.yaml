@@ -47,7 +47,10 @@ models:
     # so that model is kept out of triage evaluation to avoid self-preference.
     triage: {chain: ["groq:openai/gpt-oss-20b", "google:gemma-4-26b-a4b-it"], max_tokens: 600, reasoning_effort: low}
     agent: {chain: ["groq:openai/gpt-oss-120b", "groq:openai/gpt-oss-20b"], max_tokens: 1200, reasoning_effort: low}
-    judge_a: {chain: ["google:gemma-4-26b-a4b-it", "google:gemini-3.8-flash"], max_tokens: 1200, reasoning_effort: low}
+    # Gemma 4 31B second: Google's 503 "high demand" is per model (2026-11-29: 26B 503 and
+    # gemini-3.8-flash timing out in the same turn). Groq has no free model outside the agent's
+    # and judge_b's families (model list checked 2026-11-29), so the backups stay on Google.
+    judge_a: {chain: ["google:gemma-4-26b-a4b-it", "google:gemma-4-31b-it", "google:gemini-3.8-flash"], max_tokens: 1200, reasoning_effort: low}
     judge_b: {chain: ["groq:qwen/qwen3.8-27b", "google:gemini-3.5-flash-lite"], max_tokens: 1000, reasoning_effort: low}
     # Claim audit (judge/claims.py): reads what a reply claims; code compares it with the engine.
     # Not the agent's family (gpt-oss); cheap and fast.

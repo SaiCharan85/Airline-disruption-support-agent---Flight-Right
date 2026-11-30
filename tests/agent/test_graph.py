@@ -109,6 +109,20 @@ def test_judge_revise_and_handoff_decisions(make: Make) -> None:
     assert {"holding_message", "handoff_summary"} <= set(judge.calls)
 
 
+def test_FR_7_6_revision_guidance_lists_each_point_once(make: Make) -> None:
+    judge = ScriptedJudge(
+        [
+            JudgeVerdict(decision="revise", revision_guidance=["warmer tone", "warmer tone"]),
+            JudgeVerdict(decision="approve"),
+        ]
+    )
+    h = make([GOOD_DRAFT, GOOD_DRAFT], judge=judge)
+    cid = h.start()
+    h.service.handle_message(cid, "Delayed", "m1")
+    started = next(e for e in h.service.state(cid)["events"] if e["event"] == "revision.started")
+    assert started["payload"]["guidance"] == ["warmer tone"]
+
+
 def test_FR_9_2_s4_goes_straight_to_handoff(make: Make) -> None:
     h = make([SUMMARY])
     cid = h.start()

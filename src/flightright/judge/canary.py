@@ -1,6 +1,6 @@
 """Daily canary (FR-17.4): replay a fixed set of planted-error drafts through the live judge.
 
-The set (`config/canary/canary_v1.jsonl`, built by `scripts/build_canary.py` from the dev split)
+The set (`config/canary/canary_v2.jsonl`, built by `scripts/build_canary.py` from the dev split)
 holds 20 drafts that each carry one known error the judge itself must catch. Running it every day
 tracks the judge's catch rate between evaluation runs: a drop signals a model or quota change
 (for example a fallback model answering) before it shows up in passengers' replies.
@@ -21,7 +21,7 @@ from flightright.agent.judging import Judge
 from flightright.config import ROOT
 from flightright.models import CheckResult, Entitlement, TriageResult
 
-CANARY_SET = ROOT / "config" / "canary" / "canary_v1.jsonl"
+CANARY_SET = ROOT / "config" / "canary" / "canary_v2.jsonl"
 
 
 class CanaryItem(BaseModel):

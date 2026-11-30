@@ -110,6 +110,13 @@ def main() -> int:
         "Caveats: the three runs use different held-out sets and different judge versions, the "
         "scenarios are synthetic, and the ground truth is planted errors.",
         "",
+        'Known label error: before v3 the generator could plant "extraordinary circumstances, so '
+        'no compensation is due" in a case where the rules engine itself found extraordinary '
+        "circumstances, making the sentence true. One severe (S3) item in v1 is such a case "
+        "(SC-0316); both judges approved it, so it is a concordant pair and the McNemar result does "
+        "not change. Without it, v1's severe leaks are 4/31 (ours) and 9/31 (baseline). The one v2 "
+        "case (H2-0088) is S1 and outside these counts. v3 used the fixed generator.",
+        "",
     ]
     (ROOT / "docs" / "pooled_analysis.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"pooled McNemar: ours-only {tot_b}, baseline-only {tot_c}, p = {p:.4f}")

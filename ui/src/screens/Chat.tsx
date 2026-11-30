@@ -88,6 +88,7 @@ export function Chat({ open }: { open: Open }) {
   const [err, setErr] = useState<string | null>(null);
   const [events, setEvents] = useState<StreamEvent[]>([]);
   const [latest, setLatest] = useState<Judgement | null>(null);
+  const [lastJid, setLastJid] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -96,11 +97,14 @@ export function Chat({ open }: { open: Open }) {
     return stream(`/ops/conversations/${cid}/stream`, (e) => {
       setEvents((xs) => [...xs, e]);
       const jid = (e.payload as { judgement_id?: string }).judgement_id;
-      if (e.event === "judgement.completed" && jid) {
-        api<Judgement>(`/ops/judgements/${jid}`).then(setLatest).catch(() => undefined);
-      }
+      if (e.event === "judgement.completed" && jid) setLastJid(jid);
     });
   }, [cid]);
+  // Judgements are stored when the turn ends, so the scorecard is fetched once the reply is back.
+  useEffect(() => {
+    if (busy || !lastJid) return;
+    api<Judgement>(`/ops/judgements/${lastJid}`).then(setLatest).catch(() => undefined);
+  }, [busy, lastJid]);
   useEffect(() => logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" }), [msgs, busy]);
 
   const start = async (d: Demo) => {
@@ -108,6 +112,7 @@ export function Chat({ open }: { open: Open }) {
     setDemo(d);
     setMsgs([]);
     setLatest(null);
+    setLastJid(null);
     try {
       const r = await post<{ conversation_id: string }>("/conversations", { channel: "web", booking_ref: d.booking_ref });
       setCid(r.conversation_id);
@@ -241,7 +246,7 @@ export function Chat({ open }: { open: Open }) {
                       <span>
                         <span className="title">{s.title}</span>
                         <span className="detail"> {s.detail(p)}</span>
-                        {jid && (
+                        {jid && !busy && (
                           <>
                             {" "}
                             <button className="btn ghost small" onClick={() => open(jid)}>
@@ -249,6 +254,7 @@ export function Chat({ open }: { open: Open }) {
                             </button>
                           </>
                         )}
+                        {jid && busy && <span className="small muted"> · scorecard when the turn ends</span>}
                       </span>
                       <span className="small muted tabular">{time(e.ts)}</span>
                     </li>

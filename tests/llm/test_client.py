@@ -9,6 +9,7 @@ from flightright.llm.testing import scripted_client
 from flightright.llm.types import (
     LLMUnavailableError,
     ProviderError,
+    ProviderTimeoutError,
     RateLimitedError,
     TransientProviderError,
 )
@@ -154,6 +155,13 @@ def test_transient_errors_past_the_retries_fall_back() -> None:
     errs: list[Any] = [TransientProviderError("500")] * 3
     client, prov, _ = scripted_client(errs, [GOOD])
     assert _call(client).meta.model == "b:m2" and len(prov["a"].requests) == 3
+
+
+def test_timeout_moves_to_next_model_without_retrying() -> None:
+    """A timeout has already cost the full wait; retrying the same model would triple it."""
+    client, prov, clock = scripted_client([ProviderTimeoutError("ReadTimeout")], [GOOD])
+    assert _call(client).meta.model == "b:m2"
+    assert len(prov["a"].requests) == 1 and clock.slept == []
 
 
 # ------------------------------------------------------------------ free-text calls

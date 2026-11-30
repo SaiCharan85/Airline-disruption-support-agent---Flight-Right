@@ -3,7 +3,7 @@
   uv run python scripts/run_canary.py
 
 The same run n8n starts every day through POST /ops/canary/run: the live severity-aware judge
-judges the 20 fixed planted-error drafts in config/canary/canary_v1.jsonl, and the result is
+judges the 20 fixed planted-error drafts in config/canary/canary_v2.jsonl, and the result is
 saved for the monitor (data/eval/canary.json, data/eval/canary_history.jsonl).
 """
 

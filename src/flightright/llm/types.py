@@ -49,6 +49,11 @@ class TransientProviderError(ProviderError):
     """A server error (5xx) or network failure that usually clears within seconds."""
 
 
+class ProviderTimeoutError(TransientProviderError):
+    """No answer within the timeout. Not retried on the same model: the wait has already been
+    spent, so the chain moves on to the next model."""
+
+
 class RateLimitedError(ProviderError):
     def __init__(self, message: str, retry_after_s: float | None = None) -> None:
         super().__init__(message)
