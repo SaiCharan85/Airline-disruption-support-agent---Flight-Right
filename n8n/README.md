@@ -31,7 +31,7 @@ means swapping that one HTTP node per workflow for n8n's Slack or Send Email nod
 | `workflows/w3_daily_digest.json` | W3 Daily ops digest | cron `0 8 * * *`, or `POST /webhook/digest-now` |
 | `workflows/w4_alert_poll.json` | W4 Threshold alert poll | every 15 minutes |
 | `workflows/w5_handoff_actions.json` | W5 Handoff acknowledge and resolve | form `/form/handoff-action`, or `POST /webhook/handoff-action-api` |
-| `workflows/w6_daily_canary.json` | W6 Daily judge canary | cron `0 6 * * *` |
+| `workflows/w6_daily_canary.json` | W6 Daily judge canary | cron `0 6 * * *` (run once by hand: `uv run python scripts/run_canary.py`) |
 
 The API publishes all events to one URL, so the W4 alert events arrive through the W2 webhook,
 which verifies them once and routes them by type.
