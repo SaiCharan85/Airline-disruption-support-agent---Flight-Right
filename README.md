@@ -167,7 +167,7 @@ records and reads only from the API:
 
 n8n never decides anything. It moves messages, verifies the API's HMAC-signed events, runs SLA
 timers (an unacknowledged S3 ticket is escalated after 15 minutes), and collects the human
-acknowledge/resolve step through a form. Setup, the five workflows and their acceptance test:
+acknowledge/resolve step through a form. Setup, the six workflows and their acceptance test:
 [n8n/README.md](n8n/README.md).
 
 The generic judging machinery (scored rubrics, evidence enforcement, panels, planted errors, controlled

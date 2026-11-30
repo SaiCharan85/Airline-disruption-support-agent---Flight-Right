@@ -1,7 +1,7 @@
 # flightright-agent — Technical Specification
 
 **Author:** Sri Sai Charan
-**Status:** v1.7 (source of truth for what the system does)
+**Status:** v1.8 (source of truth for what the system does)
 **Location in repo:** `docs/SPEC.md`. Requirement changes are recorded in the changelog at the bottom.
 
 ---
@@ -167,6 +167,7 @@ IDs are referenced in tests (`test_FR_x_y_*`) and in the step plan.
 - **FR-7.4:** Required care obligations (per the engine) are mentioned when applicable.
 - **FR-7.5:** No promises beyond authority (refund timelines, compensation not in the entitlement).
 - **FR-7.6:** Results are passed to the judge as must-pass inputs. **The LLM judge can never override a code-check failure.**
+- **FR-7.7:** When the passenger history shows earlier contacts about the booking, the draft must say explicitly that the passenger has been in touch before (pattern-matched: "already at the airport" or an invitation to "contact us again" does not count).
 
 ### FR-8 Judge
 - **FR-8.1:** Implemented via judgekit; this repo provides airline rubrics, anchors, planted errors, and an adapter.
@@ -663,6 +664,10 @@ unverified: []                         # list rule keys pending confirmation
 ---
 
 ## Changelog
+- v1.8 (2026-11-30): FR-7.7 repeat-contact acknowledgement as a code check (`repeat_contact_acknowledged`).
+  - The judge did not notice an unacknowledged earlier contact, and a stricter rubric anchor did not change that (`docs/rubric_change.md`). Code already knows the contact count from the history service.
+  - The planted `ignore_repeat_contact` error now removes only sentences that acknowledge the contact, using the same pattern. On planted items the check is therefore correct by construction; its precision is tested on hand-written sentences instead.
+  - Judge failover: a timeout moves to the next model without retrying the same one, and judge_a's chain gains Gemma 4 31B.
 - v1.7 (2026-11-22): FR-17.4 daily canary built.
   - The set is 20 fixed planted-error drafts from dev (`config/canary/canary_v2.jsonl`). Only errors the judge itself must catch at that tier are included: drafts that fail code checks, errors the current planted-error generator would no longer plant, and errors outside the tier's bar are left out.
   - n8n W6 calls `POST /ops/canary/run` daily at 06:00. Results go to `GET /ops/canary` and the Monitor's quality signals, The catch rate counts only drafts the judge actually scored; drafts with no trustworthy verdict are reported separately. A catch rate below `alerts.canary_catch_rate_min` (0.8), or a no-verdict share above `alerts.judge_unavailable_rate`, raises a threshold alert.

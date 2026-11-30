@@ -109,6 +109,19 @@ def test_judge_revise_and_handoff_decisions(make: Make) -> None:
     assert {"holding_message", "handoff_summary"} <= set(judge.calls)
 
 
+def test_FR_7_7_earlier_contact_must_be_acknowledged_before_sending(make: Make) -> None:
+    acknowledged = "I can see you have already contacted us about this. " + GOOD_DRAFT
+    h = make([GOOD_DRAFT, acknowledged])
+    h.service.deps.tools.history.record_contact("P1", "C-earlier", "ABC123", "webhook")
+    cid = h.start()
+    out = h.service.handle_message(cid, "Delayed again, I wrote before", "m1")
+    state = h.service.state(cid)
+    assert out.reply_text == acknowledged and len(state["attempts"]) == 2
+    first = {c["check_id"]: c for c in state["attempts"][0]["code_checks"]}
+    assert not first["repeat_contact_acknowledged"]["passed"]
+    assert "contacted us 1 time(s) before" in h.provider.requests[1].messages[1].content
+
+
 def test_FR_7_6_revision_guidance_lists_each_point_once(make: Make) -> None:
     judge = ScriptedJudge(
         [

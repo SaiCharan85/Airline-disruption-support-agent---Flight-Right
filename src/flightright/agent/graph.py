@@ -524,6 +524,7 @@ def build_graph(
             allowed_timeline_days={ent.refund_or_rerouting.refund_within_days}
             if ent.refund_or_rerouting
             else {7},
+            repeat_contacts=int(state["context"].get("repeat_contacts", 0)),
         )
         results = code_checks.run_checks(last["draft_text"], inp)
         last["code_checks"] = [r.model_dump() for r in results]

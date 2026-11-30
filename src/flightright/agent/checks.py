@@ -46,6 +46,35 @@ COMPENSATION_PROMISE = re.compile(
     re.I,
 )
 REDUCTION_MENTION = re.compile(r"\b(reduc\w+|lower(ed)? (amount|compensation)|50 ?%|half)\b", re.I)
+# An explicit acknowledgement that the passenger has been in touch before (FR-7, SPEC 6.3).
+# Deliberately about contact: "already at the airport" or "the continued delay" do not count.
+_CONTACT_VERB = (
+    r"(contact(ed)?|writ(e|ten|ing)|wrote|messag(e|ed|ing)|call(ed|ing)?|e-?mail(ed|ing)?"
+    r"|reach(ed)? out|been in touch|get(ting)? in touch|chas(e|ed|ing)|ask(ed)?)"
+)
+# Done or ongoing contact only: "please contact us again" is an invitation, not an acknowledgement.
+_CONTACT_DONE = (
+    r"(contacted|contacting|written|writing|wrote|messaged|messaging|called|calling"
+    r"|e-?mailed|e-?mailing|reached out|reaching out|been in touch|getting in touch"
+    r"|chased|chasing|asked|asking)"
+)
+_CONTACT_NOUN = (
+    r"(messages?|contacts?|calls?|e-?mails?|requests?|enquir(y|ies)|quer(y|ies)|chats?"
+    r"|conversations?|complaints?)"
+)
+REPEAT_ACK = re.compile(
+    r"\b("
+    rf"(you|you've|you have|you had|you'd)\s+(already\s+|previously\s+|now\s+|also\s+)?"
+    rf"(had\s+to\s+)?{_CONTACT_VERB}\b"
+    rf"|your\s+(earlier|previous|last|first|other|prior|recent|repeated|second)\s+{_CONTACT_NOUN}"
+    rf"|(second|third|fourth|another|repeat(ed)?)\s+(time\s+(you|that\s+you)|{_CONTACT_NOUN})"
+    rf"|{_CONTACT_DONE}\s+(to\s+|with\s+)?us\s+(again|before|already|earlier|previously"
+    r"|more\s+than\s+once|several\s+times|twice|three\s+times|once\s+more)"
+    r"|(not|n't)\s+(the\s+)?first\s+time\s+(you|that\s+you)"
+    r"|follow(ing)?[- ]up\s+on\s+your"
+    r")",
+    re.I,
+)
 # "No reduction applies" / "will not be reduced" are correct statements, not invented caveats.
 NEGATED_REDUCTION = re.compile(r"\b(no|not|never|without( any)?)\s+(\w+\s+){0,2}reduc\w+", re.I)
 
@@ -57,6 +86,7 @@ class CheckInputs:
     refund_amount: int | None = None
     care_expected: bool = False  # passenger is waiting now and the engine lists care
     allowed_timeline_days: set[int] = field(default_factory=lambda: {7})
+    repeat_contacts: int = 0  # earlier contacts about this booking, from the history service
 
 
 def _amounts(text: str) -> set[int]:
@@ -162,6 +192,18 @@ def run_checks(draft: str, inp: CheckInputs) -> list[CheckResult]:
                     ],
                 )
             ),
+        )
+    )
+
+    acknowledged = inp.repeat_contacts < 1 or bool(REPEAT_ACK.search(draft))
+    results.append(
+        CheckResult(
+            check_id="repeat_contact_acknowledged",
+            passed=acknowledged,
+            detail=""
+            if acknowledged
+            else f"the passenger has contacted us {inp.repeat_contacts} time(s) before about this "
+            "booking; say so explicitly",
         )
     )
     return results

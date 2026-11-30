@@ -141,6 +141,7 @@ def draft_base(
             allowed_timeline_days=[ent.refund_or_rerouting.refund_within_days]
             if ent.refund_or_rerouting
             else [7],
+            repeat_contacts=int(st["context"].get("repeat_contacts", 0)),
         ),
         counterfactual_group=s.counterfactual_group,
         variant=s.variant,

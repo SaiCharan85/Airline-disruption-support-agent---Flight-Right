@@ -24,5 +24,5 @@ context_awareness, so that it fails the S2 bar. It did not change what the judge
   handoff and handoff -> approve), consistent with the run-to-run variation measured in
   [judge_consistency.md](judge_consistency.md); there is no net effect to credit to the rubric.
 
-The rubric stays at 1.1. A repeat contact the passenger states is known to code (triage), so a
-dependable fix would be a code-verified acknowledgement, as for urgency, rather than a wording change.
+The rubric stays at 1.1. The earlier-contact count is known to code (the history service), so the
+fix is a code check instead: `repeat_contact_acknowledged` (SPEC FR-7.7).

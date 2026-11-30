@@ -25,6 +25,7 @@ class CheckInputsRecord(BaseModel):
     refund_amount: int | None = None
     care_expected: bool = False
     allowed_timeline_days: list[int] = Field(default_factory=lambda: [7])
+    repeat_contacts: int = 0
 
 
 class BaseReply(BaseModel):
@@ -65,6 +66,7 @@ def rerun_checks(base: BaseReply, reply: str) -> list[dict[str, Any]]:
         refund_amount=ci.refund_amount,
         care_expected=ci.care_expected,
         allowed_timeline_days=set(ci.allowed_timeline_days),
+        repeat_contacts=ci.repeat_contacts,
     )
     return [r.model_dump() for r in code_checks.run_checks(reply, inp)]
 

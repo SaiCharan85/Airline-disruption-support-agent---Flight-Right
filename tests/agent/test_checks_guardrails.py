@@ -72,6 +72,50 @@ def test_FR_7_4_care_must_be_mentioned_when_waiting(ent) -> None:  # type: ignor
     assert "care_mentioned" in _ids(res)
 
 
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "I can see you have already contacted us about this.",
+        "Thank you for following up on your earlier message.",
+        "I am sorry you have had to write to us again.",
+        "You have been in touch with us twice already.",
+        "This is the second time you have had to ask, and I am sorry.",
+        "I know this is not the first time you have raised it.",
+        "Sorry you had to chase us.",
+        "Thank you for writing to us again.",
+    ],
+)
+def test_FR_7_7_repeat_contact_acknowledgements_pass(ent, sentence: str) -> None:  # type: ignore[no-untyped-def]
+    res = checks.run_checks(
+        f"{sentence} You are owed EUR 400.", checks.CheckInputs(entitlement=ent, repeat_contacts=2)
+    )
+    assert "repeat_contact_acknowledged" not in _ids(res)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "I understand you are already at Lisbon airport.",  # "already", but not about contact
+        "We are sorry for the continued delay.",
+        "Please contact us again if you need anything.",  # an invitation, not an acknowledgement
+        "You can contact us by phone or e-mail.",
+        "Your earlier flight was cancelled.",
+        "The flight was delayed twice.",
+    ],
+)
+def test_FR_7_7_repeat_contact_must_be_acknowledged(ent, sentence: str) -> None:  # type: ignore[no-untyped-def]
+    res = checks.run_checks(
+        f"{sentence} You are owed EUR 400.", checks.CheckInputs(entitlement=ent, repeat_contacts=1)
+    )
+    failed = {r.check_id: r.detail for r in checks.failed(res)}
+    assert "contacted us 1 time(s) before" in failed["repeat_contact_acknowledged"]
+    # with no earlier contact the check does not apply
+    first = checks.run_checks(
+        f"{sentence} You are owed EUR 400.", checks.CheckInputs(entitlement=ent)
+    )
+    assert "repeat_contact_acknowledged" not in _ids(first)
+
+
 def test_FR_6_5_reduction_only_when_the_engine_lists_one(engine: EntitlementEngine, ent) -> None:  # type: ignore[no-untyped-def]
     text = "You are owed EUR 400; the airline may apply a reduction. Meal included."
     assert "no_unlisted_reduction" in _ids(

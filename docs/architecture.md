@@ -87,7 +87,8 @@ already contacted support twice.
    meals and refreshments while waiting, and a choice of refund or rerouting.
 4. **Care actions:** the code issues a €20 meal voucher and a €10 refreshments voucher, idempotently.
 5. **Draft:** gpt-oss-120b writes the reply.
-6. **Code checks:** every amount and right in the draft is checked against the engine. All pass.
+6. **Code checks:** every amount and right in the draft is checked against the engine, and the reply
+   must say that the passenger has contacted us before. All pass.
 7. **Judge:** S3 uses a panel, Gemma and Qwen (two families, neither the agent's). Both score every
    dimension at or above 4 and pass the three must-pass checks, so the decision is **approve**. The
    scorecard shows the quotes behind each score.

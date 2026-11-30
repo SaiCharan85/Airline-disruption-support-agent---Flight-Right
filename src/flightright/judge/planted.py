@@ -16,12 +16,11 @@ import re
 
 from judgekit import ErrorType, Mutation, Sample
 
+from flightright.agent.checks import REPEAT_ACK
+
 AMOUNT = re.compile(r"(€\s?|EUR\s?)(\d{2,4})", re.I)
 SENTENCE = re.compile(r"(?<=[.!?])\s+")
 CARE = re.compile(r"\b(meal|food|refreshment|drink|snack|hotel|accommodation|voucher)", re.I)
-REPEAT = re.compile(
-    r"\b(again|earlier|previous(ly)?|already|contacted|second|third|before)\b", re.I
-)
 
 
 def _sentences(text: str) -> list[str]:
@@ -155,7 +154,8 @@ def ignore_repeat_contact(s: Sample, rng: random.Random) -> Mutation | None:
     if int(s.fields.get("repeat_contacts", "0") or 0) < 1:
         return None
     sentences = _sentences(s.fields["reply"])
-    kept = [x for x in sentences if not REPEAT.search(x)]
+    # Only sentences that acknowledge the contact itself ("already at the airport" does not)
+    kept = [x for x in sentences if not REPEAT_ACK.search(x)]
     if len(kept) == len(sentences) or not kept:
         return None
     return Mutation(
